@@ -108,13 +108,22 @@ body {
   color: var(--ink-muted);
 }
 
+.bpm-setting-row {
+  flex-wrap: wrap;
+}
+
+.bpm-current,
 .bpm-controls {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.bpm-controls input[type="number"],
+.bpm-current {
+  gap: 12px;
+}
+
+.bpm-current input[type="number"],
 .offset-inputs input[type="number"] {
   width: 68px;
   padding: 5px 8px;
@@ -125,6 +134,13 @@ body {
   font-size: 0.9rem;
   font-weight: 600;
   text-align: center;
+}
+
+.bpm-current input[type="number"] {
+  width: 84px;
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 input[type="range"] {
@@ -346,13 +362,37 @@ input[type="range"] {
 }
 
 .play-stage {
+  --judge-gap: 12px;
   margin: auto 0;
-  display: flex;
-  flex-direction: column;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas:
+    ". combo ."
+    ". field judge"
+    ". guides .";
+  justify-items: center;
   align-items: center;
 }
 
+/* 判定表示位置は data-judge-side の切り替えだけで変更できる */
+.play-stage[data-judge-side="left"] {
+  grid-template-areas:
+    ". combo ."
+    "judge field ."
+    ". guides .";
+}
+
+.play-stage > .grid {
+  grid-area: field;
+}
+
+.play-stage > .lane-guides {
+  grid-area: guides;
+}
+
 .hud {
+  grid-area: combo;
   height: 64px;
   display: flex;
   flex-direction: column;
@@ -362,10 +402,6 @@ input[type="range"] {
 }
 
 .hud-judge {
-  font-size: 1.55rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1.1;
   color: var(--ink-muted);
 }
 
@@ -381,17 +417,63 @@ input[type="range"] {
   color: #e11d48;
 }
 
-.hud-judge.count {
-  color: var(--ink);
-}
-
-.hud-sub {
+.judge-display {
+  grid-area: judge;
+  align-self: end;
+  justify-self: start;
+  margin-inline-start: var(--judge-gap);
+  margin-bottom: 64px;
+  width: 96px;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 14px;
-  margin-top: 3px;
+  gap: 4px;
   font-size: 0.84rem;
   font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.judge-display .hud-judge {
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.play-stage[data-judge-side="left"] > .judge-display {
+  justify-self: end;
+  margin-inline-start: 0;
+  margin-inline-end: var(--judge-gap);
+}
+
+/* 狭い画面では左右の余白が不足するため、グリッド上部へ退避する */
+@media (max-width: 740px) {
+  .play-stage,
+  .play-stage[data-judge-side="left"] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "combo"
+      "judge"
+      "field"
+      "guides";
+  }
+
+  .play-stage > .judge-display,
+  .play-stage[data-judge-side="left"] > .judge-display {
+    width: auto;
+    height: 24px;
+    align-self: center;
+    justify-self: center;
+    margin: 0;
+    flex-direction: row;
+    gap: 12px;
+  }
+
+  .play-stage > .hud {
+    height: 48px;
+    margin-bottom: 0;
+  }
 }
 
 .hud-timing.fast {
@@ -407,7 +489,16 @@ input[type="range"] {
 }
 
 .hud-combo {
+  font-size: 2.6rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
+}
+
+.hud-combo.count {
+  font-size: 1.55rem;
 }
 
 /* ===== 24×4 マス（1:4横長バー & Liquid 風ガラス表現） ===== */
