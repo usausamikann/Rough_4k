@@ -1,5 +1,5 @@
 :root {
-  --base-color: #2563eb;
+  --base-color: #3f48cc;
   --bg-top: #f7f9fc;
   --bg-bottom: #e9eef5;
   --ink: #1e293b;
@@ -186,14 +186,22 @@ input[type="range"] {
 
 .swatch-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(10, minmax(0, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
 
+@media (max-width: 480px) {
+  .swatch-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
 .swatch {
+  min-width: 0;
   height: 30px;
-  border-radius: 10px;
+  padding: 0;
+  border-radius: 8px;
   border: 2px solid rgba(255, 255, 255, 0.9);
   box-shadow:
     inset 0 2px 4px rgba(255, 255, 255, 0.45),

@@ -17,8 +17,33 @@
   const GOOD_WINDOW_MS = 65;
   const BAD_WINDOW_MS = 120;
 
-  // テスト用ベースカラー候補
+  // ノーツカラー：ペイントの標準パレットに合わせた20色
   const COLOR_PRESETS = [
+    { name: 'Black', hex: '#000000' },
+    { name: 'Gray', hex: '#7f7f7f' },
+    { name: 'Dark Red', hex: '#880015' },
+    { name: 'Red', hex: '#ed1c24' },
+    { name: 'Orange', hex: '#ff7f27' },
+    { name: 'Yellow', hex: '#fff200' },
+    { name: 'Green', hex: '#22b14c' },
+    { name: 'Cyan', hex: '#00a2e8' },
+    { name: 'Blue', hex: '#3f48cc' },
+    { name: 'Purple', hex: '#a349a4' },
+    { name: 'White', hex: '#ffffff' },
+    { name: 'Silver', hex: '#c3c3c3' },
+    { name: 'Brown', hex: '#b97a57' },
+    { name: 'Pink', hex: '#ffaec9' },
+    { name: 'Gold', hex: '#ffc90e' },
+    { name: 'Cream', hex: '#efe4b0' },
+    { name: 'Lime', hex: '#b5e61d' },
+    { name: 'Light Cyan', hex: '#99d9ea' },
+    { name: 'Blue Gray', hex: '#7092be' },
+    { name: 'Lavender', hex: '#c8bfe7' },
+  ];
+  const DEFAULT_COLOR = '#3f48cc';
+
+  // 旧版で保存された色を維持するための互換用パレット
+  const LEGACY_COLOR_PRESETS = [
     { name: 'Cobalt',  hex: '#2563eb' },
     { name: 'Sky',     hex: '#0ea5e9' },
     { name: 'Teal',    hex: '#14b8a6' },
@@ -31,6 +56,11 @@
     { name: 'Slate',   hex: '#334155' },
   ];
 
+  function findColorPreset(hex) {
+    return COLOR_PRESETS.find(c => c.hex === hex)
+      || LEGACY_COLOR_PRESETS.find(c => c.hex === hex);
+  }
+
   const DEFAULT_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
   const STORAGE_KEY = '4k_grid_rhythm_settings_v1';
 
@@ -40,7 +70,7 @@
   function loadSettings() {
     const fallback = {
       bpm: 180,
-      colorHex: COLOR_PRESETS[0].hex,
+      colorHex: DEFAULT_COLOR,
       offsetA: 0,
       offsetB: 0,
       keys: [...DEFAULT_KEYS],
@@ -55,7 +85,7 @@
       const parsed = JSON.parse(raw);
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
-        colorHex: COLOR_PRESETS.some(c => c.hex === parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
+        colorHex: findColorPreset(parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
         keys: Array.isArray(parsed.keys) && parsed.keys.length === 4 ? parsed.keys : [...DEFAULT_KEYS],
@@ -391,22 +421,31 @@
   function applyColor(hex) {
     settings.colorHex = hex;
     document.documentElement.style.setProperty('--base-color', hex);
-    const preset = COLOR_PRESETS.find(c => c.hex === hex);
+    const preset = findColorPreset(hex);
     els.colorName.textContent = preset ? preset.name : hex;
     for (const btn of els.colorSwatches.children) {
-      btn.classList.toggle('selected', btn.dataset.hex === hex);
+      const selected = btn.dataset.hex === hex;
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', String(selected));
     }
     saveSettings();
   }
 
   function renderSwatches() {
     els.colorSwatches.innerHTML = '';
-    for (const preset of COLOR_PRESETS) {
+    // 旧版の選択色は選択中の場合だけ末尾に追加し、そのまま使えるようにする。
+    const presets = [...COLOR_PRESETS];
+    const savedPreset = findColorPreset(settings.colorHex);
+    if (savedPreset && !presets.some(c => c.hex === savedPreset.hex)) {
+      presets.push(savedPreset);
+    }
+    for (const preset of presets) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'swatch';
       btn.dataset.hex = preset.hex;
       btn.title = preset.name;
+      btn.setAttribute('aria-label', preset.name);
       btn.style.background = preset.hex;
       btn.addEventListener('click', () => applyColor(preset.hex));
       els.colorSwatches.appendChild(btn);
