@@ -88,6 +88,36 @@
           <p id="keybind-status" class="helper-text">各レーンをえらんで好きなキーをおす（Escで取り消し）</p>
         </div>
 
+        <div class="setting-group">
+          <span class="setting-label">判定表示</span>
+          <div class="judge-settings">
+            <label for="judge-side">左右</label>
+            <select id="judge-side">
+              <option value="left">左</option>
+              <option value="right" selected>右</option>
+            </select>
+            <label for="judge-position">高さ</label>
+            <select id="judge-position">
+              <option value="top">上</option>
+              <option value="middle" selected>中</option>
+              <option value="bottom">下</option>
+            </select>
+            <label for="good-display">GOOD</label>
+            <select id="good-display">
+                <option value="off">表示しない</option>
+                <option value="judge">判定のみ</option>
+                <option value="full" selected>判定＋FAST/LATE</option>
+            </select>
+            <label for="bad-display">BAD</label>
+            <select id="bad-display">
+                <option value="off">表示しない</option>
+                <option value="judge">判定のみ</option>
+                <option value="full" selected>判定＋FAST/LATE</option>
+            </select>
+          </div>
+          <p class="helper-text">FASTは青い▲、LATEは赤い▼。MISSは常に表示します。</p>
+        </div>
+
         <button type="button" id="start-btn" class="primary-btn">スタート</button>
       </div>
     </section>
@@ -104,7 +134,7 @@
         <button type="button" id="abort-btn" class="ghost-btn">中断 (Esc)</button>
       </div>
 
-      <div class="play-stage" data-judge-side="right">
+      <div id="play-stage" class="play-stage" data-judge-side="right" data-judge-position="middle">
         <div class="hud">
           <div id="hud-combo" class="hud-combo count">READY</div>
         </div>

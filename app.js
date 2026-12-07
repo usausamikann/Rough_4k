@@ -44,6 +44,10 @@
       offsetA: 0,
       offsetB: 0,
       keys: [...DEFAULT_KEYS],
+      judgeSide: 'right',
+      judgePosition: 'middle',
+      goodDisplay: 'full',
+      badDisplay: 'full',
     };
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -55,6 +59,10 @@
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
         keys: Array.isArray(parsed.keys) && parsed.keys.length === 4 ? parsed.keys : [...DEFAULT_KEYS],
+        judgeSide: enumOr(parsed.judgeSide, ['left', 'right'], fallback.judgeSide),
+        judgePosition: enumOr(parsed.judgePosition, ['top', 'middle', 'bottom'], fallback.judgePosition),
+        goodDisplay: enumOr(parsed.goodDisplay, ['off', 'judge', 'full'], fallback.goodDisplay),
+        badDisplay: enumOr(parsed.badDisplay, ['off', 'judge', 'full'], fallback.badDisplay),
       };
     } catch {
       return fallback;
@@ -67,6 +75,10 @@
     } catch {
       // ストレージが使えない環境は無視
     }
+  }
+
+  function enumOr(value, allowed, fallback) {
+    return allowed.includes(value) ? value : fallback;
   }
 
   function clampInt(val, min, max, fallback) {
@@ -322,6 +334,11 @@
     keybindStatus: document.getElementById('keybind-status'),
     resetKeysBtn: document.getElementById('reset-keys-btn'),
     startBtn: document.getElementById('start-btn'),
+    judgeSide: document.getElementById('judge-side'),
+    judgePosition: document.getElementById('judge-position'),
+    goodDisplay: document.getElementById('good-display'),
+    badDisplay: document.getElementById('bad-display'),
+    playStage: document.getElementById('play-stage'),
 
     playBpmLabel: document.getElementById('play-bpm-label'),
     progressFill: document.getElementById('progress-fill'),
@@ -415,6 +432,15 @@
     saveSettings();
   }
 
+  function syncJudgeUI() {
+    for (const key of ['judgeSide', 'judgePosition', 'goodDisplay', 'badDisplay']) {
+      els[key].value = settings[key];
+    }
+    els.playStage.dataset.judgeSide = settings.judgeSide;
+    els.playStage.dataset.judgePosition = settings.judgePosition;
+    saveSettings();
+  }
+
   function renderKeybinds() {
     els.keybindList.innerHTML = '';
     els.laneGuides.innerHTML = '';
@@ -439,6 +465,13 @@
   }
 
   // 設定イベント接続
+  for (const key of ['judgeSide', 'judgePosition', 'goodDisplay', 'badDisplay']) {
+    els[key].addEventListener('change', () => {
+      settings[key] = els[key].value;
+      syncJudgeUI();
+    });
+  }
+
   els.bpmInput.addEventListener('change', () => syncBpmUI(els.bpmInput.value));
   els.bpmRange.addEventListener('input', () => syncBpmUI(els.bpmRange.value));
   document.querySelectorAll('.chip-btn').forEach(btn => {
@@ -595,23 +628,22 @@
 
   function updateHudJudgment(type, diffMs) {
     session.hasJudged = true;
-    els.hudJudge.textContent = type;
-    els.hudJudge.className = `hud-judge ${type.toLowerCase()}`;
+    const mode = type === 'GOOD' ? settings.goodDisplay
+      : type === 'BAD' ? settings.badDisplay : 'judge';
 
-    if (type === 'MISS') {
-      els.hudTiming.textContent = '\u00a0';
-      els.hudTiming.className = 'hud-timing';
-    } else {
-      const rounded = Math.round(diffMs);
-      if (rounded < 0) {
-        els.hudTiming.textContent = `FAST ${rounded}ms`;
+    // 非表示でも直前の判定・矢印を残さず、コンボは必ず更新する。
+    els.hudJudge.textContent = mode === 'off' ? '\u00a0' : type;
+    els.hudJudge.className = mode === 'off' ? 'hud-judge' : `hud-judge ${type.toLowerCase()}`;
+    els.hudTiming.textContent = '\u00a0';
+    els.hudTiming.className = 'hud-timing';
+
+    if (mode === 'full') {
+      if (diffMs < -0.5) {
+        els.hudTiming.textContent = '▲';
         els.hudTiming.className = 'hud-timing fast';
-      } else if (rounded > 0) {
-        els.hudTiming.textContent = `LATE +${rounded}ms`;
+      } else if (diffMs > 0.5) {
+        els.hudTiming.textContent = '▼';
         els.hudTiming.className = 'hud-timing late';
-      } else {
-        els.hudTiming.textContent = 'JUST 0ms';
-        els.hudTiming.className = 'hud-timing just';
       }
     }
 
@@ -793,5 +825,6 @@
   applyColor(settings.colorHex);
   syncBpmUI(settings.bpm);
   syncOffsetUI();
+  syncJudgeUI();
   renderKeybinds();
 })();
