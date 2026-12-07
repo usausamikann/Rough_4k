@@ -585,11 +585,12 @@
   }
 
   function setHudCount(text) {
-    els.hudJudge.textContent = text;
-    els.hudJudge.className = 'hud-judge count';
+    els.hudCombo.textContent = text;
+    els.hudCombo.className = 'hud-combo count';
+    els.hudJudge.textContent = '\u00a0';
+    els.hudJudge.className = 'hud-judge';
     els.hudTiming.textContent = '\u00a0';
     els.hudTiming.className = 'hud-timing';
-    els.hudCombo.textContent = '\u00a0';
   }
 
   function updateHudJudgment(type, diffMs) {
@@ -598,8 +599,8 @@
     els.hudJudge.className = `hud-judge ${type.toLowerCase()}`;
 
     if (type === 'MISS') {
-      els.hudTiming.textContent = 'MISS';
-      els.hudTiming.className = 'hud-timing late';
+      els.hudTiming.textContent = '\u00a0';
+      els.hudTiming.className = 'hud-timing';
     } else {
       const rounded = Math.round(diffMs);
       if (rounded < 0) {
@@ -614,7 +615,8 @@
       }
     }
 
-    els.hudCombo.textContent = session.combo > 0 ? `${session.combo} COMBO` : '\u00a0';
+    els.hudCombo.textContent = String(session.combo);
+    els.hudCombo.className = 'hud-combo';
   }
 
   function processMissedNotes(judgeNowMs) {
@@ -718,6 +720,10 @@
       } else {
         setHudCount('READY');
       }
+    } else if (!session.hasJudged && els.hudCombo.classList.contains('count')) {
+      // カウント終了後、最初の判定までコンボ0を表示
+      els.hudCombo.textContent = String(session.combo);
+      els.hudCombo.className = 'hud-combo';
     }
 
     processMissedNotes(judgeNowMs);

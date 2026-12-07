@@ -108,13 +108,22 @@ body {
   color: var(--ink-muted);
 }
 
+.bpm-setting-row {
+  flex-wrap: wrap;
+}
+
+.bpm-current,
 .bpm-controls {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.bpm-controls input[type="number"],
+.bpm-current {
+  gap: 12px;
+}
+
+.bpm-current input[type="number"],
 .offset-inputs input[type="number"] {
   width: 68px;
   padding: 5px 8px;
@@ -125,6 +134,13 @@ body {
   font-size: 0.9rem;
   font-weight: 600;
   text-align: center;
+}
+
+.bpm-current input[type="number"] {
+  width: 84px;
+  font-size: 1.3rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
 }
 
 input[type="range"] {
@@ -362,10 +378,6 @@ input[type="range"] {
 }
 
 .hud-judge {
-  font-size: 1.55rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1.1;
   color: var(--ink-muted);
 }
 
@@ -381,11 +393,8 @@ input[type="range"] {
   color: #e11d48;
 }
 
-.hud-judge.count {
-  color: var(--ink);
-}
-
 .hud-sub {
+  min-height: 1.2em;
   display: flex;
   align-items: center;
   gap: 14px;
@@ -407,6 +416,11 @@ input[type="range"] {
 }
 
 .hud-combo {
+  font-size: 1.55rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 

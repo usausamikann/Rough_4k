@@ -18,13 +18,15 @@
         </header>
 
         <div class="setting-group">
-          <div class="setting-row">
-            <label for="bpm-input" class="setting-label">BPM</label>
+          <div class="setting-row bpm-setting-row">
+            <div class="bpm-current">
+              <label for="bpm-input" class="setting-label">BPM</label>
+              <input id="bpm-input" type="number" min="60" max="240" step="1" value="180">
+            </div>
             <div class="bpm-controls">
               <button type="button" class="chip-btn" data-bpm="160">160</button>
               <button type="button" class="chip-btn" data-bpm="180">180</button>
               <button type="button" class="chip-btn" data-bpm="200">200</button>
-              <input id="bpm-input" type="number" min="60" max="240" step="1" value="180">
             </div>
           </div>
           <input id="bpm-range" type="range" min="60" max="240" step="1" value="180">
@@ -104,10 +106,10 @@
 
       <div class="play-stage">
         <div class="hud">
-          <div id="hud-judge" class="hud-judge">READY</div>
+          <div id="hud-combo" class="hud-combo count">READY</div>
           <div class="hud-sub">
+            <span id="hud-judge" class="hud-judge">&nbsp;</span>
             <span id="hud-timing" class="hud-timing">&nbsp;</span>
-            <span id="hud-combo" class="hud-combo">&nbsp;</span>
           </div>
         </div>
 
