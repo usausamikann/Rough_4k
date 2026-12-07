@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>4K Grid Rhythm</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <!-- 設定画面 -->
+    <section id="setup-view" class="view active">
+      <div class="panel">
+        <header class="panel-header">
+          <h1 class="title">4K Grid</h1>
+          <p class="subtitle">7×4 16分ステップ音ゲー</p>
+        </header>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label for="bpm-input" class="setting-label">BPM</label>
+            <div class="bpm-controls">
+              <button type="button" class="chip-btn" data-bpm="160">160</button>
+              <button type="button" class="chip-btn" data-bpm="180">180</button>
+              <button type="button" class="chip-btn" data-bpm="200">200</button>
+              <input id="bpm-input" type="number" min="60" max="240" step="1" value="180">
+            </div>
+          </div>
+          <input id="bpm-range" type="range" min="60" max="240" step="1" value="180">
+          <p id="bpm-meta" class="helper-text"></p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <span class="setting-label">ベースカラー</span>
+            <span id="color-name" class="helper-text"></span>
+          </div>
+          <div id="color-swatches" class="swatch-grid"></div>
+          <div class="color-preview">
+            <div class="preview-item">
+              <div class="cell preview-cell"></div>
+              <span>未点灯</span>
+            </div>
+            <div class="preview-item">
+              <div class="cell preview-cell lit-upper"></div>
+              <span>上段</span>
+            </div>
+            <div class="preview-item">
+              <div class="cell preview-cell judge-row lit-judge"></div>
+              <span>判定ライン</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <span class="setting-label">オフセット (ms)</span>
+          <div class="offset-grid">
+            <div class="offset-box">
+              <label for="offset-a" class="offset-title">Offset A（見た目 ↔ 判定）</label>
+              <div class="offset-inputs">
+                <button type="button" class="step-btn" data-target="offset-a" data-delta="-5">-5</button>
+                <input id="offset-a" type="number" min="-200" max="200" step="1" value="0">
+                <button type="button" class="step-btn" data-target="offset-a" data-delta="5">+5</button>
+              </div>
+              <p class="helper-text">＋で「点灯より少し後」がジャスト</p>
+            </div>
+            <div class="offset-box">
+              <label for="offset-b" class="offset-title">Offset B（音 ↔ 判定）</label>
+              <div class="offset-inputs">
+                <button type="button" class="step-btn" data-target="offset-b" data-delta="-5">-5</button>
+                <input id="offset-b" type="number" min="-200" max="200" step="1" value="0">
+                <button type="button" class="step-btn" data-target="offset-b" data-delta="5">+5</button>
+              </div>
+              <p class="helper-text">＋で「音より少し後」がジャスト</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <span class="setting-label">キー設定（クリックして変更）</span>
+            <button type="button" id="reset-keys-btn" class="text-btn">初期値にもどす</button>
+          </div>
+          <div id="keybind-list" class="keybind-grid"></div>
+          <p id="keybind-status" class="helper-text">各レーンをえらんで好きなキーをおす（Escで取り消し）</p>
+        </div>
+
+        <button type="button" id="start-btn" class="primary-btn">スタート</button>
+      </div>
+    </section>
+
+    <!-- プレイ画面 -->
+    <section id="play-view" class="view">
+      <div class="play-topbar">
+        <div class="play-info">
+          <span id="play-bpm-label">BPM 180</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill"></div>
+        </div>
+        <button type="button" id="abort-btn" class="ghost-btn">中断 (Esc)</button>
+      </div>
+
+      <div class="play-stage">
+        <div class="hud">
+          <div id="hud-judge" class="hud-judge">READY</div>
+          <div class="hud-sub">
+            <span id="hud-timing" class="hud-timing">&nbsp;</span>
+            <span id="hud-combo" class="hud-combo">&nbsp;</span>
+          </div>
+        </div>
+
+        <div id="grid" class="grid" aria-label="4K Grid Playfield"></div>
+        <div id="lane-guides" class="lane-guides"></div>
+      </div>
+    </section>
+
+    <!-- リザルト画面 -->
+    <section id="result-view" class="view">
+      <div class="panel result-panel">
+        <header class="panel-header">
+          <h2 class="title">Result</h2>
+          <p id="result-meta" class="subtitle"></p>
+        </header>
+
+        <div class="result-main">
+          <div class="stat-card highlight">
+            <span class="stat-label">GOOD 率</span>
+            <strong id="res-accuracy" class="stat-value">0.0%</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">MAX COMBO</span>
+            <strong id="res-max-combo" class="stat-value">0</strong>
+          </div>
+        </div>
+
+        <div class="result-counts">
+          <div class="count-row">
+            <span class="judge-badge good">GOOD</span>
+            <strong id="res-good">0</strong>
+          </div>
+          <div class="count-row">
+            <span class="judge-badge bad">BAD</span>
+            <strong id="res-bad">0</strong>
+          </div>
+          <div class="count-row">
+            <span class="judge-badge miss">MISS</span>
+            <strong id="res-miss">0</strong>
+          </div>
+        </div>
+
+        <div class="result-timing">
+          <div>
+            <span class="helper-text">FAST</span>
+            <strong id="res-fast">0</strong>
+          </div>
+          <div>
+            <span class="helper-text">LATE</span>
+            <strong id="res-late">0</strong>
+          </div>
+          <div>
+            <span class="helper-text">平均ズレ</span>
+            <strong id="res-avg-diff">0.0 ms</strong>
+          </div>
+        </div>
+
+        <div class="result-actions">
+          <button type="button" id="retry-btn" class="primary-btn">同じ譜面をもう一度遊ぶ</button>
+          <button type="button" id="back-setup-btn" class="secondary-btn">設定にもどる</button>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
