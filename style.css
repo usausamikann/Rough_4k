@@ -4,9 +4,12 @@
   --bg-bottom: #e9eef5;
   --ink: #1e293b;
   --ink-muted: #64748b;
-  --cell-size: clamp(44px, 7.6vh, 66px);
-  --cell-gap: clamp(7px, 1.1vh, 11px);
-  --cell-radius: 13px;
+  /* 24行しきつめ・1:4横長バー（画面高さと幅に合わせて自動調整） */
+  --cell-h: clamp(14px, min(calc((100vh - 205px) / 26), calc((100vw - 80px) / 16.8)), 28px);
+  --cell-w: calc(var(--cell-h) * 4);
+  --cell-gap-y: 2px;
+  --cell-gap-x: 6px;
+  --cell-radius: 5px;
 }
 
 *,
@@ -35,7 +38,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: 16px;
 }
 
 .view {
@@ -190,8 +193,8 @@ input[type="range"] {
 .color-preview {
   display: flex;
   justify-content: center;
-  gap: 22px;
-  padding: 10px;
+  gap: 20px;
+  padding: 12px 10px;
   border-radius: 14px;
   background: linear-gradient(180deg, rgba(241, 245, 249, 0.7), rgba(226, 232, 240, 0.55));
 }
@@ -200,15 +203,15 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   font-size: 0.72rem;
   color: var(--ink-muted);
 }
 
 .preview-cell {
-  width: 38px !important;
-  height: 38px !important;
-  border-radius: 10px !important;
+  width: 72px !important;
+  height: 18px !important;
+  border-radius: 5px !important;
 }
 
 .offset-grid {
@@ -309,12 +312,12 @@ input[type="range"] {
 
 /* ===== プレイ画面 ===== */
 #play-view {
-  min-height: calc(100vh - 40px);
+  min-height: calc(100vh - 32px);
   justify-content: space-between;
 }
 
 .play-topbar {
-  width: min(440px, 100%);
+  width: min(500px, 100%);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -350,19 +353,19 @@ input[type="range"] {
 }
 
 .hud {
-  height: 76px;
+  height: 64px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .hud-judge {
-  font-size: 1.7rem;
+  font-size: 1.55rem;
   font-weight: 800;
   letter-spacing: 0.06em;
-  line-height: 1.15;
+  line-height: 1.1;
   color: var(--ink-muted);
 }
 
@@ -386,8 +389,8 @@ input[type="range"] {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-top: 4px;
-  font-size: 0.86rem;
+  margin-top: 3px;
+  font-size: 0.84rem;
   font-weight: 700;
 }
 
@@ -407,79 +410,80 @@ input[type="range"] {
   color: var(--ink);
 }
 
-/* ===== 7×4 マス & Liquid 風ガラス表現 ===== */
+/* ===== 24×4 マス（1:4横長バー & Liquid 風ガラス表現） ===== */
 .grid {
   display: grid;
-  grid-template-columns: repeat(4, var(--cell-size));
-  grid-template-rows: repeat(7, var(--cell-size));
-  gap: var(--cell-gap);
-  padding: 14px;
-  border-radius: 22px;
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.52), rgba(226, 232, 240, 0.32));
-  border: 1px solid rgba(255, 255, 255, 0.85);
+  grid-template-columns: repeat(4, var(--cell-w));
+  grid-template-rows: repeat(24, var(--cell-h));
+  row-gap: var(--cell-gap-y);
+  column-gap: var(--cell-gap-x);
+  padding: 10px 12px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.56), rgba(226, 232, 240, 0.34));
+  border: 1px solid rgba(255, 255, 255, 0.88);
   box-shadow:
     0 14px 32px rgba(15, 23, 42, 0.06),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
-/* 未点灯：白の半透明ガラスタイル */
+/* 未点灯：白の半透明ガラスバー */
 .cell {
-  width: var(--cell-size);
-  height: var(--cell-size);
+  width: var(--cell-w);
+  height: var(--cell-h);
   border-radius: var(--cell-radius);
   background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.54) 55%, rgba(241, 245, 249, 0.45) 100%);
-  border: 1px solid rgba(15, 23, 42, 0.14);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.48) 65%, rgba(241, 245, 249, 0.4) 100%);
+  border: 1px solid rgba(15, 23, 42, 0.1);
   box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.98),
-    inset 0 -2px 5px rgba(15, 23, 42, 0.05),
-    0 3px 8px rgba(15, 23, 42, 0.05);
+    inset 0 1px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1px 2px rgba(15, 23, 42, 0.04);
 }
 
-/* 最下段（判定ライン）の未点灯枠を少しだけ強調 */
+/* 最下段（判定ライン）の未点灯枠をはっきり表示 */
 .cell.judge-row {
-  border: 1.5px solid rgba(15, 23, 42, 0.34);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(226, 232, 240, 0.65) 100%);
+  border: 1.5px solid rgba(15, 23, 42, 0.42);
   box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 1),
-    inset 0 -2px 5px rgba(15, 23, 42, 0.07),
-    0 4px 10px rgba(15, 23, 42, 0.08);
+    inset 0 1px 1.5px rgba(255, 255, 255, 1),
+    0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
-/* 上6段の点灯：一律でうすく半透明発色（案A） */
+/* 上23段の点灯：一律でうすく半透明発色（案A） */
 .cell.lit-upper {
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.64) 0%, rgba(255, 255, 255, 0.14) 48%, rgba(255, 255, 255, 0) 100%),
-    color-mix(in srgb, var(--base-color) 36%, rgba(255, 255, 255, 0.65));
-  border-color: color-mix(in srgb, var(--base-color) 42%, rgba(255, 255, 255, 0.8));
+    linear-gradient(180deg, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.1) 52%, rgba(255, 255, 255, 0) 100%),
+    color-mix(in srgb, var(--base-color) 42%, rgba(255, 255, 255, 0.62));
+  border-color: color-mix(in srgb, var(--base-color) 48%, rgba(255, 255, 255, 0.8));
   box-shadow:
-    inset 0 1.5px 3px rgba(255, 255, 255, 0.88),
-    inset 0 -3px 6px color-mix(in srgb, var(--base-color) 24%, transparent),
-    0 4px 12px color-mix(in srgb, var(--base-color) 18%, transparent);
+    inset 0 1px 2px rgba(255, 255, 255, 0.88),
+    inset 0 -1.5px 3px color-mix(in srgb, var(--base-color) 26%, transparent),
+    0 2px 8px color-mix(in srgb, var(--base-color) 20%, transparent);
 }
 
 /* 最下段の点灯：原色＋ガラスツヤ */
 .cell.lit-judge {
   background:
-    linear-gradient(140deg, rgba(255, 255, 255, 0.52) 0%, rgba(255, 255, 255, 0.08) 46%, rgba(0, 0, 0, 0.05) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(0, 0, 0, 0.06) 100%),
     color-mix(in srgb, var(--base-color) 94%, #ffffff);
   border-color: color-mix(in srgb, var(--base-color) 75%, #0f172a);
   box-shadow:
-    inset 0 2px 3px rgba(255, 255, 255, 0.72),
-    inset 0 -3px 7px rgba(0, 0, 0, 0.16),
-    0 6px 18px color-mix(in srgb, var(--base-color) 42%, transparent);
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.72),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.16),
+    0 4px 14px color-mix(in srgb, var(--base-color) 45%, transparent);
 }
 
 .lane-guides {
-  margin-top: 10px;
+  margin-top: 8px;
   display: grid;
-  grid-template-columns: repeat(4, var(--cell-size));
-  gap: var(--cell-gap);
-  padding: 0 14px;
+  grid-template-columns: repeat(4, var(--cell-w));
+  column-gap: var(--cell-gap-x);
+  padding: 0 12px;
 }
 
 .lane-guide {
   text-align: center;
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 700;
   color: var(--ink-muted);
 }
