@@ -68,9 +68,9 @@ test('speed UI updates selection, arrows, saved setting, and BPM-dependent looka
   api.syncSpeedUI(2);
   assert.equal(saved.scrollRows,2);
   assert.equal(children[1]['aria-pressed'],'true');
-  assert.ok(els.speedMeta.textContent.includes('719ms'));
+  assert.equal(els.speedMeta.textContent, '先読み 719ms');
   api.syncBpmUI(120);
-  assert.ok(els.speedMeta.textContent.includes('1438ms'));
+  assert.equal(els.speedMeta.textContent, '先読み 1438ms');
   api.syncSpeedUI(1); assert.equal(els.speedDown.disabled,true);
   api.syncSpeedUI(6); assert.equal(els.speedUp.disabled,true);
   assert.equal(els.speedDown.disabled,false);

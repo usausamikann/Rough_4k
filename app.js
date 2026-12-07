@@ -499,7 +499,7 @@
     const sec = String(durationSec % 60).padStart(2, '0');
     const lookaheadMs = Math.round((GRID_ROWS - 1) * (60000 / settings.bpm / 4 / settings.scrollRows));
     els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}） / 先読み ${lookaheadMs}ms`;
-    els.speedMeta.textContent = `16分音符あたり ${settings.scrollRows}行 / 先読み ${lookaheadMs}ms`;
+    els.speedMeta.textContent = `先読み ${lookaheadMs}ms`;
     saveSettings();
   }
 
