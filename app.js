@@ -1,0 +1,801 @@
+(() => {
+  'use strict';
+
+  // ===== 基本定数 =====
+  const GRID_ROWS = 7;           // 縦7行（最下段=0ステップ先 〜 最上段=6ステップ先）
+  const LANE_COUNT = 4;          // 固定4鍵
+  const PREP_BEATS = 8;          // 準備拍8拍（4拍カウント＋4拍無音）
+  const COUNT_BEATS = 4;         // カウント音を鳴らす拍数
+  const TARGET_MINUTES = 2;      // 譜面の目標長さ（約2分）
+  const LIGHT_MAX_DENSITY = 1.25;// Lightの上限密度（下限なし）
+  const BALANCE_WINDOW = 8;      // 左右負荷を見る直近拍数
+  const MAX_BALANCE = 8;         // 左右負荷の許容差
+
+  // 判定幅 (ms) — プレイ感に合わせてここを直せばすぐ調整できる
+  const GOOD_WINDOW_MS = 65;
+  const BAD_WINDOW_MS = 120;
+
+  // テスト用ベースカラー候補（見にくい色はここから削るだけでOK）
+  const COLOR_PRESETS = [
+    { name: 'Cobalt',  hex: '#2563eb' },
+    { name: 'Sky',     hex: '#0ea5e9' },
+    { name: 'Teal',    hex: '#14b8a6' },
+    { name: 'Emerald', hex: '#10b981' },
+    { name: 'Lime',    hex: '#84cc16' },
+    { name: 'Amber',   hex: '#f59e0b' },
+    { name: 'Coral',   hex: '#f43f5e' },
+    { name: 'Magenta', hex: '#d946ef' },
+    { name: 'Violet',  hex: '#8b5cf6' },
+    { name: 'Slate',   hex: '#334155' },
+  ];
+
+  const DEFAULT_KEYS = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+  const STORAGE_KEY = '4k_grid_rhythm_settings_v1';
+
+  // ===== 設定管理 =====
+  const settings = loadSettings();
+
+  function loadSettings() {
+    const fallback = {
+      bpm: 180,
+      colorHex: COLOR_PRESETS[0].hex,
+      offsetA: 0,
+      offsetB: 0,
+      keys: [...DEFAULT_KEYS],
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return {
+        bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
+        colorHex: COLOR_PRESETS.some(c => c.hex === parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
+        offsetA: clampInt(parsed.offsetA, -200, 200, 0),
+        offsetB: clampInt(parsed.offsetB, -200, 200, 0),
+        keys: Array.isArray(parsed.keys) && parsed.keys.length === 4 ? parsed.keys : [...DEFAULT_KEYS],
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveSettings() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+      // ストレージが使えない環境は無視
+    }
+  }
+
+  function clampInt(val, min, max, fallback) {
+    const n = Number.parseInt(val, 10);
+    if (Number.isNaN(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  }
+
+  function formatKeyCode(code) {
+    if (code.startsWith('Key')) return code.slice(3);
+    if (code.startsWith('Digit')) return code.slice(5);
+    if (code === 'Space') return 'SPC';
+    if (code === 'Semicolon') return ';';
+    if (code === 'Comma') return ',';
+    if (code === 'Period') return '.';
+    if (code === 'Slash') return '/';
+    return code.slice(0, 4).toUpperCase();
+  }
+
+  // ===== 決定論的乱数（同じ譜面をもう一度遊ぶ用） =====
+  function mulberry32(seed) {
+    let a = seed >>> 0;
+    return function next() {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // ===== 譜面パターンプール構築 =====
+  function popcount4(mask) {
+    return ((mask & 1) ? 1 : 0) + ((mask & 2) ? 1 : 0) + ((mask & 4) ? 1 : 0) + ((mask & 8) ? 1 : 0);
+  }
+
+  function calcLeftRightDelta(steps) {
+    let left = 0;
+    let right = 0;
+    for (let i = 0; i < steps.length; i++) {
+      left += popcount4(steps[i] & 0b0011);
+      right += popcount4(steps[i] & 0b1100);
+    }
+    return left - right;
+  }
+
+  function buildPatternPool() {
+    const masksByCount = { 1: [], 2: [], 3: [], 4: [] };
+    for (let m = 1; m < 16; m++) {
+      masksByCount[popcount4(m)].push(m);
+    }
+
+    const allPatterns = [];
+
+    // 1. 16分パターン（4k_game の 454 種類）
+    const m123 = [...masksByCount[1], ...masksByCount[2], ...masksByCount[3]];
+    const m1 = masksByCount[1];
+    const m2 = masksByCount[2];
+
+    for (const s0 of m123) {
+      for (const s1 of m1) {
+        if (s0 & s1) continue;
+        for (const s2 of m123) {
+          if (s1 & s2) continue;
+          for (const s3 of m1) {
+            if (s2 & s3) continue;
+            const steps = [s0, s1, s2, s3];
+            const totalNotes = popcount4(s0) + popcount4(s1) + popcount4(s2) + popcount4(s3);
+            allPatterns.push({
+              kind: '16th',
+              steps,
+              density: totalNotes / 4,
+              delta: calcLeftRightDelta(steps),
+            });
+          }
+        }
+      }
+    }
+
+    // 例外 2-2-2-2（6種類）
+    for (const s0 of m2) {
+      for (const s1 of m2) {
+        if (s0 & s1) continue;
+        for (const s2 of m2) {
+          if (s1 & s2) continue;
+          for (const s3 of m2) {
+            if (s2 & s3) continue;
+            const steps = [s0, s1, s2, s3];
+            allPatterns.push({
+              kind: '16th',
+              steps,
+              density: 2.0,
+              delta: calcLeftRightDelta(steps),
+            });
+          }
+        }
+      }
+    }
+
+    // 2. 8分パターン（2〜4個押し全121種類、空きステップは0としてDensity計算）
+    const m234 = [...masksByCount[2], ...masksByCount[3], ...masksByCount[4]];
+    for (const s0 of m234) {
+      for (const s2 of m234) {
+        const steps = [s0, 0, s2, 0];
+        const totalNotes = popcount4(s0) + popcount4(s2);
+        allPatterns.push({
+          kind: '8th',
+          steps,
+          density: totalNotes / 4,
+          delta: calcLeftRightDelta(steps),
+        });
+      }
+    }
+
+    // 今回の対象：Density <= 1.25（下限なし）
+    // 16分 Light 288種類 + 8分 Light 84種類 = 計372種類
+    return allPatterns.filter(p => p.density <= LIGHT_MAX_DENSITY);
+  }
+
+  const LIGHT_POOL = buildPatternPool();
+
+  function calcTotalBeats(bpm) {
+    // 2分前後にしつつ、4拍子で綺麗に終わるように4の倍数に丸める
+    const rawBeats = bpm * TARGET_MINUTES;
+    return Math.max(4, Math.round(rawBeats / 4) * 4);
+  }
+
+  function generateChart(bpm, seed) {
+    const rng = mulberry32(seed);
+    const totalBeats = calcTotalBeats(bpm);
+    const stepMs = (60000 / bpm) / 4;
+    const steps = new Uint8Array(totalBeats * 4);
+    const laneNotes = Array.from({ length: LANE_COUNT }, () => []);
+
+    let prevLastMask = 0;
+    const recentDeltas = [];
+    let totalNoteCount = 0;
+
+    for (let beat = 0; beat < totalBeats; beat++) {
+      // 直近 (BALANCE_WINDOW - 1) 拍の合計に今回を足して ±MAX_BALANCE 以内にする
+      let windowSum = 0;
+      const startIdx = Math.max(0, recentDeltas.length - (BALANCE_WINDOW - 1));
+      for (let i = startIdx; i < recentDeltas.length; i++) {
+        windowSum += recentDeltas[i];
+      }
+
+      // 16分直後だけ縦連禁止（8分直後は prevLastMask === 0 なので自動で素通り）
+      let candidates = LIGHT_POOL.filter(
+        p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
+      );
+
+      // 万が一候補が切れた場合の安全弁
+      if (candidates.length === 0) {
+        candidates = LIGHT_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
+      }
+
+      const chosen = candidates[Math.floor(rng() * candidates.length)];
+      recentDeltas.push(chosen.delta);
+      prevLastMask = chosen.steps[3];
+
+      const baseStep = beat * 4;
+      for (let sub = 0; sub < 4; sub++) {
+        const mask = chosen.steps[sub];
+        const stepIndex = baseStep + sub;
+        steps[stepIndex] = mask;
+        if (mask === 0) continue;
+
+        const timeMs = stepIndex * stepMs;
+        for (let lane = 0; lane < LANE_COUNT; lane++) {
+          if (mask & (1 << lane)) {
+            laneNotes[lane].push({ timeMs, judged: false });
+            totalNoteCount++;
+          }
+        }
+      }
+    }
+
+    return {
+      bpm,
+      seed,
+      totalBeats,
+      totalSteps: totalBeats * 4,
+      stepMs,
+      beatMs: 60000 / bpm,
+      steps,
+      laneNotes,
+      totalNoteCount,
+    };
+  }
+
+  // ===== サウンドエンジン（Web Audio API 合成・キー音拡張フック付き） =====
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.keySoundEnabled = false; // あとから true にして音を作ればキー音が有効になる
+    }
+
+    ensureContext() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        this.ctx.resume();
+      }
+    }
+
+    get now() {
+      return this.ctx ? this.ctx.currentTime : 0;
+    }
+
+    scheduleClick(whenSec, freq, gainPeak, durationSec = 0.045) {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, whenSec);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.65, whenSec + durationSec);
+
+      gain.gain.setValueAtTime(0.0001, whenSec);
+      gain.gain.linearRampToValueAtTime(gainPeak, whenSec + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, whenSec + durationSec);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+
+      osc.start(whenSec);
+      osc.stop(whenSec + durationSec + 0.01);
+    }
+
+    // 将来のキー音追加用フック（いまは鳴らさない）
+    playKeySound(_lane) {
+      if (!this.keySoundEnabled || !this.ctx) return;
+      this.scheduleClick(this.ctx.currentTime, 980, 0.14, 0.03);
+    }
+  }
+
+  const sound = new SoundEngine();
+
+  // ===== DOM 参照 =====
+  const views = {
+    setup: document.getElementById('setup-view'),
+    play: document.getElementById('play-view'),
+    result: document.getElementById('result-view'),
+  };
+
+  const els = {
+    bpmInput: document.getElementById('bpm-input'),
+    bpmRange: document.getElementById('bpm-range'),
+    bpmMeta: document.getElementById('bpm-meta'),
+    colorName: document.getElementById('color-name'),
+    colorSwatches: document.getElementById('color-swatches'),
+    offsetA: document.getElementById('offset-a'),
+    offsetB: document.getElementById('offset-b'),
+    keybindList: document.getElementById('keybind-list'),
+    keybindStatus: document.getElementById('keybind-status'),
+    resetKeysBtn: document.getElementById('reset-keys-btn'),
+    startBtn: document.getElementById('start-btn'),
+
+    playBpmLabel: document.getElementById('play-bpm-label'),
+    progressFill: document.getElementById('progress-fill'),
+    abortBtn: document.getElementById('abort-btn'),
+    hudJudge: document.getElementById('hud-judge'),
+    hudTiming: document.getElementById('hud-timing'),
+    hudCombo: document.getElementById('hud-combo'),
+    grid: document.getElementById('grid'),
+    laneGuides: document.getElementById('lane-guides'),
+
+    resultMeta: document.getElementById('result-meta'),
+    resAccuracy: document.getElementById('res-accuracy'),
+    resMaxCombo: document.getElementById('res-max-combo'),
+    resGood: document.getElementById('res-good'),
+    resBad: document.getElementById('res-bad'),
+    resMiss: document.getElementById('res-miss'),
+    resFast: document.getElementById('res-fast'),
+    resLate: document.getElementById('res-late'),
+    resAvgDiff: document.getElementById('res-avg-diff'),
+    retryBtn: document.getElementById('retry-btn'),
+    backSetupBtn: document.getElementById('back-setup-btn'),
+  };
+
+  // グリッドDOM（7行×4列＝28マス）を事前生成
+  const gridCells = [];
+  for (let row = 0; row < GRID_ROWS; row++) {
+    const rowCells = [];
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const cell = document.createElement('div');
+      cell.className = row === GRID_ROWS - 1 ? 'cell judge-row' : 'cell';
+      els.grid.appendChild(cell);
+      rowCells.push(cell);
+    }
+    gridCells.push(rowCells);
+  }
+
+  // ===== 画面切り替え =====
+  let activeView = 'setup';
+  function showView(name) {
+    activeView = name;
+    for (const [k, el] of Object.entries(views)) {
+      el.classList.toggle('active', k === name);
+    }
+  }
+
+  // ===== 設定画面の初期化 =====
+  let listeningLane = -1;
+
+  function applyColor(hex) {
+    settings.colorHex = hex;
+    document.documentElement.style.setProperty('--base-color', hex);
+    const preset = COLOR_PRESETS.find(c => c.hex === hex);
+    els.colorName.textContent = preset ? preset.name : hex;
+    for (const btn of els.colorSwatches.children) {
+      btn.classList.toggle('selected', btn.dataset.hex === hex);
+    }
+    saveSettings();
+  }
+
+  function renderSwatches() {
+    els.colorSwatches.innerHTML = '';
+    for (const preset of COLOR_PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'swatch';
+      btn.dataset.hex = preset.hex;
+      btn.title = preset.name;
+      btn.style.background = preset.hex;
+      btn.addEventListener('click', () => applyColor(preset.hex));
+      els.colorSwatches.appendChild(btn);
+    }
+  }
+
+  function syncBpmUI(bpm) {
+    settings.bpm = clampInt(bpm, 60, 240, 180);
+    els.bpmInput.value = settings.bpm;
+    els.bpmRange.value = settings.bpm;
+    const totalBeats = calcTotalBeats(settings.bpm);
+    const durationSec = Math.round((totalBeats * 60) / settings.bpm);
+    const min = Math.floor(durationSec / 60);
+    const sec = String(durationSec % 60).padStart(2, '0');
+    const lookaheadMs = Math.round((GRID_ROWS - 1) * ((60000 / settings.bpm) / 4));
+    els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}） / 先読み ${lookaheadMs}ms`;
+    saveSettings();
+  }
+
+  function syncOffsetUI() {
+    els.offsetA.value = settings.offsetA;
+    els.offsetB.value = settings.offsetB;
+    saveSettings();
+  }
+
+  function renderKeybinds() {
+    els.keybindList.innerHTML = '';
+    els.laneGuides.innerHTML = '';
+
+    settings.keys.forEach((code, lane) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'keybind-btn' + (listeningLane === lane ? ' listening' : '');
+      btn.innerHTML = `<small>Lane ${lane + 1}</small><span>${listeningLane === lane ? '...' : formatKeyCode(code)}</span>`;
+      btn.addEventListener('click', () => {
+        listeningLane = lane;
+        els.keybindStatus.textContent = `Lane ${lane + 1} に割り当てるキーをおしてください（Escで取り消し）`;
+        renderKeybinds();
+      });
+      els.keybindList.appendChild(btn);
+
+      const guide = document.createElement('div');
+      guide.className = 'lane-guide';
+      guide.textContent = formatKeyCode(code);
+      els.laneGuides.appendChild(guide);
+    });
+  }
+
+  // 設定イベント接続
+  els.bpmInput.addEventListener('change', () => syncBpmUI(els.bpmInput.value));
+  els.bpmRange.addEventListener('input', () => syncBpmUI(els.bpmRange.value));
+  document.querySelectorAll('.chip-btn').forEach(btn => {
+    btn.addEventListener('click', () => syncBpmUI(btn.dataset.bpm));
+  });
+
+  els.offsetA.addEventListener('change', () => {
+    settings.offsetA = clampInt(els.offsetA.value, -200, 200, 0);
+    syncOffsetUI();
+  });
+  els.offsetB.addEventListener('change', () => {
+    settings.offsetB = clampInt(els.offsetB.value, -200, 200, 0);
+    syncOffsetUI();
+  });
+
+  document.querySelectorAll('.step-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const delta = Number.parseInt(btn.dataset.delta, 10);
+      if (btn.dataset.target === 'offset-a') {
+        settings.offsetA = clampInt(settings.offsetA + delta, -200, 200, 0);
+      } else {
+        settings.offsetB = clampInt(settings.offsetB + delta, -200, 200, 0);
+      }
+      syncOffsetUI();
+    });
+  });
+
+  els.resetKeysBtn.addEventListener('click', () => {
+    listeningLane = -1;
+    settings.keys = [...DEFAULT_KEYS];
+    els.keybindStatus.textContent = 'キー設定を D / F / J / K にもどしました';
+    saveSettings();
+    renderKeybinds();
+  });
+
+  // ===== ゲームセッション管理 =====
+  let session = null;
+  let lastSeed = null;
+  let rafId = null;
+
+  function startSession(seed) {
+    sound.ensureContext();
+    listeningLane = -1;
+
+    const useSeed = seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
+    lastSeed = useSeed;
+    const chart = generateChart(settings.bpm, useSeed);
+
+    // 準備拍8拍の開始時刻（少しだけ猶予を置いて Web Audio の初回スケジュールを安定させる）
+    const prepStartSec = sound.now + 0.12;
+    const songStartSec = prepStartSec + (PREP_BEATS * chart.beatMs) / 1000;
+
+    session = {
+      chart,
+      prepStartSec,
+      songStartSec,
+      nextScheduleBeat: -PREP_BEATS,
+      lastRenderedStep: null,
+      laneCursors: [0, 0, 0, 0],
+      combo: 0,
+      maxCombo: 0,
+      counts: { good: 0, bad: 0, miss: 0 },
+      fastCount: 0,
+      lateCount: 0,
+      diffSumMs: 0,
+      hitCount: 0,
+      hasJudged: false,
+      finished: false,
+    };
+
+    els.playBpmLabel.textContent = `BPM ${chart.bpm}`;
+    els.progressFill.style.width = '0%';
+    setHudCount('READY');
+    clearGridVisual();
+    renderKeybinds();
+    showView('play');
+
+    cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(gameLoop);
+  }
+
+  function stopSession() {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+    session = null;
+  }
+
+  function getAudioElapsedMs() {
+    return (sound.now - session.songStartSec) * 1000;
+  }
+
+  // メトロノーム先読みスケジューラ（+180ms先まで正確に予約）
+  function scheduleMetronome() {
+    const { chart, songStartSec } = session;
+    const beatSec = chart.beatMs / 1000;
+    const horizonSec = sound.now + 0.18;
+
+    while (session.nextScheduleBeat < chart.totalBeats) {
+      const beat = session.nextScheduleBeat;
+      const beatTimeSec = songStartSec + beat * beatSec;
+      if (beatTimeSec > horizonSec) break;
+
+      if (beat >= -PREP_BEATS && beat < -PREP_BEATS + COUNT_BEATS) {
+        // 準備拍1〜4拍目（カウント音）
+        const isFirst = beat === -PREP_BEATS;
+        sound.scheduleClick(beatTimeSec, isFirst ? 1120 : 880, isFirst ? 0.24 : 0.18, 0.05);
+      } else if (beat >= 0) {
+        // プレイ中の4分メトロノーム（4拍ごとの頭だけ少し高め）
+        const isDownbeat = beat % 4 === 0;
+        sound.scheduleClick(beatTimeSec, isDownbeat ? 780 : 560, isDownbeat ? 0.16 : 0.11, 0.04);
+      }
+      session.nextScheduleBeat++;
+    }
+  }
+
+  function clearGridVisual() {
+    for (let row = 0; row < GRID_ROWS; row++) {
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
+        gridCells[row][lane].className = row === GRID_ROWS - 1 ? 'cell judge-row' : 'cell';
+      }
+    }
+  }
+
+  function renderGridAtStep(currentStep) {
+    const { steps, totalSteps } = session.chart;
+    for (let row = 0; row < GRID_ROWS; row++) {
+      // row 6 (最下段) = currentStep + 0, row 0 (最上段) = currentStep + 6
+      const stepIdx = currentStep + (GRID_ROWS - 1 - row);
+      const mask = stepIdx >= 0 && stepIdx < totalSteps ? steps[stepIdx] : 0;
+      const isJudgeRow = row === GRID_ROWS - 1;
+
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
+        const lit = (mask & (1 << lane)) !== 0;
+        let cls = isJudgeRow ? 'cell judge-row' : 'cell';
+        if (lit) {
+          cls += isJudgeRow ? ' lit-judge' : ' lit-upper';
+        }
+        gridCells[row][lane].className = cls;
+      }
+    }
+  }
+
+  function setHudCount(text) {
+    els.hudJudge.textContent = text;
+    els.hudJudge.className = 'hud-judge count';
+    els.hudTiming.textContent = '\u00a0';
+    els.hudTiming.className = 'hud-timing';
+    els.hudCombo.textContent = '\u00a0';
+  }
+
+  function updateHudJudgment(type, diffMs) {
+    session.hasJudged = true;
+    els.hudJudge.textContent = type;
+    els.hudJudge.className = `hud-judge ${type.toLowerCase()}`;
+
+    if (type === 'MISS') {
+      els.hudTiming.textContent = 'MISS';
+      els.hudTiming.className = 'hud-timing late';
+    } else {
+      const rounded = Math.round(diffMs);
+      if (rounded < 0) {
+        els.hudTiming.textContent = `FAST ${rounded}ms`;
+        els.hudTiming.className = 'hud-timing fast';
+      } else if (rounded > 0) {
+        els.hudTiming.textContent = `LATE +${rounded}ms`;
+        els.hudTiming.className = 'hud-timing late';
+      } else {
+        els.hudTiming.textContent = 'JUST 0ms';
+        els.hudTiming.className = 'hud-timing just';
+      }
+    }
+
+    els.hudCombo.textContent = session.combo > 0 ? `${session.combo} COMBO` : '\u00a0';
+  }
+
+  function processMissedNotes(judgeNowMs) {
+    const { laneNotes } = session.chart;
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      const notes = laneNotes[lane];
+      let cursor = session.laneCursors[lane];
+      while (cursor < notes.length && judgeNowMs - notes[cursor].timeMs > BAD_WINDOW_MS) {
+        notes[cursor].judged = true;
+        cursor++;
+        session.counts.miss++;
+        session.combo = 0;
+        updateHudJudgment('MISS', BAD_WINDOW_MS);
+      }
+      session.laneCursors[lane] = cursor;
+    }
+  }
+
+  function handleLanePress(lane) {
+    if (!session || session.finished) return;
+
+    // 将来のキー音用フック
+    sound.playKeySound(lane);
+
+    // 判定基準時刻：音基準に対して +offsetB ずらした時刻がジャストになるため、
+    // 入力側の比較時刻は audioElapsed - offsetB
+    const judgeNowMs = getAudioElapsedMs() - settings.offsetB;
+    processMissedNotes(judgeNowMs);
+
+    const notes = session.chart.laneNotes[lane];
+    const cursor = session.laneCursors[lane];
+    if (cursor >= notes.length) return;
+
+    const target = notes[cursor];
+    const diffMs = judgeNowMs - target.timeMs; // 負=FAST, 正=LATE
+    const absDiff = Math.abs(diffMs);
+
+    // 判定窓より早すぎる空打ちは何もしない
+    if (absDiff > BAD_WINDOW_MS) return;
+
+    target.judged = true;
+    session.laneCursors[lane] = cursor + 1;
+
+    session.hitCount++;
+    session.diffSumMs += diffMs;
+    if (diffMs < -0.5) session.fastCount++;
+    else if (diffMs > 0.5) session.lateCount++;
+
+    if (absDiff <= GOOD_WINDOW_MS) {
+      session.counts.good++;
+      session.combo++;
+      if (session.combo > session.maxCombo) session.maxCombo = session.combo;
+      updateHudJudgment('GOOD', diffMs);
+    } else {
+      // 仕様：BADではコンボが途切れない
+      session.counts.bad++;
+      session.combo++;
+      if (session.combo > session.maxCombo) session.maxCombo = session.combo;
+      updateHudJudgment('BAD', diffMs);
+    }
+  }
+
+  function finishSession() {
+    session.finished = true;
+    const { chart, counts, maxCombo, fastCount, lateCount, diffSumMs, hitCount } = session;
+    const total = Math.max(1, chart.totalNoteCount);
+    const accuracy = ((counts.good / total) * 100).toFixed(1);
+    const avgDiff = hitCount > 0 ? (diffSumMs / hitCount).toFixed(1) : '0.0';
+    const avgSign = Number(avgDiff) > 0 ? '+' : '';
+
+    els.resultMeta.textContent = `BPM ${chart.bpm} / ${chart.totalBeats}拍 / ${chart.totalNoteCount}ノーツ`;
+    els.resAccuracy.textContent = `${accuracy}%`;
+    els.resMaxCombo.textContent = String(maxCombo);
+    els.resGood.textContent = String(counts.good);
+    els.resBad.textContent = String(counts.bad);
+    els.resMiss.textContent = String(counts.miss);
+    els.resFast.textContent = String(fastCount);
+    els.resLate.textContent = String(lateCount);
+    els.resAvgDiff.textContent = `${avgSign}${avgDiff} ms`;
+
+    stopSession();
+    showView('result');
+  }
+
+  function gameLoop() {
+    if (!session) return;
+
+    scheduleMetronome();
+
+    const audioElapsedMs = getAudioElapsedMs();
+    const judgeNowMs = audioElapsedMs - settings.offsetB;
+    // 見た目時刻：Offset A が + のとき、判定ジャストより A ms 早く最下段に点灯する
+    const visualElapsedMs = audioElapsedMs - settings.offsetB + settings.offsetA;
+
+    const { chart } = session;
+    const currentStep = Math.floor(visualElapsedMs / chart.stepMs);
+
+    if (currentStep !== session.lastRenderedStep) {
+      renderGridAtStep(currentStep);
+      session.lastRenderedStep = currentStep;
+    }
+
+    // 準備拍のカウント表示（最初の判定が出る前まで）
+    if (!session.hasJudged && audioElapsedMs < 0) {
+      const prepBeatElapsed = Math.floor((audioElapsedMs + PREP_BEATS * chart.beatMs) / chart.beatMs);
+      if (prepBeatElapsed >= 0 && prepBeatElapsed < COUNT_BEATS) {
+        setHudCount(String(COUNT_BEATS - prepBeatElapsed));
+      } else {
+        setHudCount('READY');
+      }
+    }
+
+    // 見逃し判定
+    processMissedNotes(judgeNowMs);
+
+    // 進行バー
+    const totalDurationMs = chart.totalSteps * chart.stepMs;
+    const progress = Math.max(0, Math.min(1, audioElapsedMs / totalDurationMs));
+    els.progressFill.style.width = `${(progress * 100).toFixed(2)}%`;
+
+    // 最終ノーツの判定窓＋余韻が過ぎたらリザルトへ
+    if (judgeNowMs > totalDurationMs + BAD_WINDOW_MS + 450) {
+      finishSession();
+      return;
+    }
+
+    rafId = requestAnimationFrame(gameLoop);
+  }
+
+  // ===== キーボード入力 =====
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+
+    // 設定画面のキー変更モード
+    if (activeView === 'setup' && listeningLane !== -1) {
+      e.preventDefault();
+      if (e.code === 'Escape') {
+        listeningLane = -1;
+        els.keybindStatus.textContent = 'キー変更を取り消しました';
+        renderKeybinds();
+        return;
+      }
+      // 他のレーンと重複していたら入れ替え
+      const dupIdx = settings.keys.indexOf(e.code);
+      if (dupIdx !== -1 && dupIdx !== listeningLane) {
+        settings.keys[dupIdx] = settings.keys[listeningLane];
+      }
+      settings.keys[listeningLane] = e.code;
+      els.keybindStatus.textContent = `Lane ${listeningLane + 1} を ${formatKeyCode(e.code)} に設定しました`;
+      listeningLane = -1;
+      saveSettings();
+      renderKeybinds();
+      return;
+    }
+
+    // プレイ画面の入力
+    if (activeView === 'play' && session) {
+      if (e.code === 'Escape') {
+        e.preventDefault();
+        stopSession();
+        showView('setup');
+        return;
+      }
+      const lane = settings.keys.indexOf(e.code);
+      if (lane !== -1) {
+        e.preventDefault();
+        handleLanePress(lane);
+      }
+    }
+  });
+
+  // ボタン操作
+  els.startBtn.addEventListener('click', () => startSession(null));
+  els.abortBtn.addEventListener('click', () => {
+    stopSession();
+    showView('setup');
+  });
+  els.retryBtn.addEventListener('click', () => startSession(lastSeed));
+  els.backSetupBtn.addEventListener('click', () => showView('setup'));
+
+  // 初期描画
+  renderSwatches();
+  applyColor(settings.colorHex);
+  syncBpmUI(settings.bpm);
+  syncOffsetUI();
+  renderKeybinds();
+})();
