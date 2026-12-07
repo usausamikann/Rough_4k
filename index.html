@@ -34,6 +34,23 @@
         </div>
 
         <div class="setting-group">
+          <span class="setting-label" id="scroll-speed-label">ノーツ速度</span>
+          <div class="scroll-speed-controls" role="group" aria-labelledby="scroll-speed-label">
+            <button type="button" id="speed-down" class="speed-arrow" aria-label="速度を下げる">遅い ◁</button>
+            <div id="speed-levels" class="speed-levels" role="group" aria-label="16分音符あたりの行数">
+              <button type="button" class="speed-level" data-speed="1" aria-label="16分音符あたり1行" aria-pressed="false"></button>
+              <button type="button" class="speed-level" data-speed="2" aria-label="16分音符あたり2行" aria-pressed="false"></button>
+              <button type="button" class="speed-level" data-speed="3" aria-label="16分音符あたり3行" aria-pressed="false"></button>
+              <button type="button" class="speed-level selected" data-speed="4" aria-label="16分音符あたり4行" aria-pressed="true"></button>
+              <button type="button" class="speed-level" data-speed="5" aria-label="16分音符あたり5行" aria-pressed="false"></button>
+              <button type="button" class="speed-level" data-speed="6" aria-label="16分音符あたり6行" aria-pressed="false"></button>
+            </div>
+            <button type="button" id="speed-up" class="speed-arrow" aria-label="速度を上げる">▷ 速い</button>
+          </div>
+          <p id="speed-meta" class="helper-text" aria-live="polite"></p>
+        </div>
+
+        <div class="setting-group">
           <div class="setting-row">
             <span class="setting-label">ノーツカラー</span>
             <span id="color-name" class="helper-text"></span>
