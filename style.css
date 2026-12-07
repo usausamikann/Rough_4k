@@ -4,7 +4,7 @@
   --bg-bottom: #e9eef5;
   --ink: #1e293b;
   --ink-muted: #64748b;
-  --judge-good: #e4bc00;
+  --judge-good: #f08c00;
   --judge-bad: #16803d;
   --judge-miss: #000000;
   --judge-fast: #0072c6;
@@ -442,8 +442,6 @@ input[type="range"] {
 
 .hud-judge.good {
   color: var(--judge-good);
-  /* 明るい背景でも黄色の文字を判別しやすくする */
-  -webkit-text-stroke: 0.5px #806800;
 }
 
 .hud-judge.bad {
@@ -675,7 +673,6 @@ input[type="range"] {
 
 .judge-badge.good {
   color: var(--judge-good);
-  -webkit-text-stroke: 0.3px #806800;
 }
 
 .judge-badge.bad {
