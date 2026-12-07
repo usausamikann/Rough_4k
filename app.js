@@ -283,6 +283,9 @@
       }
     }
 
+    // 全譜面生成後、拍の結合部分も含めた同一レーンの担当区間を固定する。
+    prepareJudgmentBoundaries(laneNotes);
+
     return {
       bpm,
       seed,
@@ -294,6 +297,17 @@
       laneNotes,
       totalNoteCount,
     };
+  }
+
+  function prepareJudgmentBoundaries(laneNotes) {
+    for (const notes of laneNotes) {
+      for (let i = 0; i < notes.length; i++) {
+        const note = notes[i];
+        note.rightBoundaryMs = i + 1 < notes.length
+          ? note.timeMs + (notes[i + 1].timeMs - note.timeMs) / 2
+          : Infinity;
+      }
+    }
   }
 
   // ===== サウンドエンジン（Web Audio API 合成・キー音拡張フック付き） =====
@@ -568,7 +582,8 @@
       songStartSec,
       nextScheduleBeat: -PREP_BEATS,
       lastRenderedStep: null,
-      laneCursors: [0, 0, 0, 0],
+      // 各レーンで現在時刻を担当するノーツ。判定済みでも中点までは進めない。
+      laneOwnerCursors: [0, 0, 0, 0],
       combo: 0,
       maxCombo: 0,
       counts: { good: 0, bad: 0, miss: 0 },
@@ -690,19 +705,31 @@
     els.hudCombo.className = 'hud-combo';
   }
 
+  // 担当区間と自動MISSを同時に更新する。音声クロックは通常プレイ中単調増加。
+  // 中点ちょうどは後のノーツ、+BAD_WINDOW_MS ちょうどは中点前なら受付可能。
   function processMissedNotes(judgeNowMs) {
     const { laneNotes } = session.chart;
     for (let lane = 0; lane < LANE_COUNT; lane++) {
       const notes = laneNotes[lane];
-      let cursor = session.laneCursors[lane];
-      while (cursor < notes.length && judgeNowMs - notes[cursor].timeMs > BAD_WINDOW_MS) {
-        notes[cursor].judged = true;
+      let cursor = session.laneOwnerCursors[lane];
+
+      while (cursor < notes.length) {
+        const note = notes[cursor];
+        const pastBoundary = judgeNowMs >= note.rightBoundaryMs;
+        if (!note.judged && (pastBoundary || judgeNowMs - note.timeMs > BAD_WINDOW_MS)) {
+          note.judged = true;
+          session.counts.miss++;
+          session.combo = 0;
+          updateHudJudgment('MISS', BAD_WINDOW_MS);
+        }
+
+        // 受付期限でMISSになっても、元の担当区間を次のノーツに譲らない。
+        // 最後のノーツの右境界は Infinity なので、ここで停止する。
+        if (!pastBoundary) break;
         cursor++;
-        session.counts.miss++;
-        session.combo = 0;
-        updateHudJudgment('MISS', BAD_WINDOW_MS);
       }
-      session.laneCursors[lane] = cursor;
+
+      session.laneOwnerCursors[lane] = cursor;
     }
   }
 
@@ -715,17 +742,18 @@
     processMissedNotes(judgeNowMs);
 
     const notes = session.chart.laneNotes[lane];
-    const cursor = session.laneCursors[lane];
+    const cursor = session.laneOwnerCursors[lane];
     if (cursor >= notes.length) return;
 
     const target = notes[cursor];
+    // 担当ノーツが判定済みなら空押し。他のノーツにはフォールバックしない。
+    if (target.judged) return;
     const diffMs = judgeNowMs - target.timeMs;
     const absDiff = Math.abs(diffMs);
 
     if (absDiff > BAD_WINDOW_MS) return;
 
     target.judged = true;
-    session.laneCursors[lane] = cursor + 1;
 
     session.hitCount++;
     session.diffSumMs += diffMs;
