@@ -2,20 +2,22 @@
   'use strict';
 
   // ===== 基本定数 =====
-  const GRID_ROWS = 7;           // 縦7行（最下段=0ステップ先 〜 最上段=6ステップ先）
-  const LANE_COUNT = 4;          // 固定4鍵
-  const PREP_BEATS = 8;          // 準備拍8拍（4拍カウント＋4拍無音）
-  const COUNT_BEATS = 4;         // カウント音を鳴らす拍数
-  const TARGET_MINUTES = 2;      // 譜面の目標長さ（約2分）
-  const LIGHT_MAX_DENSITY = 1.25;// Lightの上限密度（下限なし）
-  const BALANCE_WINDOW = 8;      // 左右負荷を見る直近拍数
-  const MAX_BALANCE = 8;         // 左右負荷の許容差
+  const GRID_ROWS = 24;            // 縦24行（最下段=0ステップ先 〜 最上段=23ステップ先）
+  const SUBDIV_PER_16TH = 4;       // 16分音符1つ＝64分4ステップ
+  const STEPS_PER_BEAT = 4 * SUBDIV_PER_16TH; // 1拍＝16ステップ（64分間隔）
+  const LANE_COUNT = 4;            // 固定4鍵
+  const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
+  const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
+  const TARGET_MINUTES = 2;        // 譜面の目標長さ（約2分）
+  const LIGHT_MAX_DENSITY = 1.25;  // Lightの上限密度（下限なし）
+  const BALANCE_WINDOW = 8;        // 左右負荷を見る直近拍数
+  const MAX_BALANCE = 8;           // 左右負荷の許容差
 
-  // 判定幅 (ms) — プレイ感に合わせてここを直せばすぐ調整できる
+  // 判定幅 (ms)
   const GOOD_WINDOW_MS = 65;
   const BAD_WINDOW_MS = 120;
 
-  // テスト用ベースカラー候補（見にくい色はここから削るだけでOK）
+  // テスト用ベースカラー候補
   const COLOR_PRESETS = [
     { name: 'Cobalt',  hex: '#2563eb' },
     { name: 'Sky',     hex: '#0ea5e9' },
@@ -84,7 +86,7 @@
     return code.slice(0, 4).toUpperCase();
   }
 
-  // ===== 決定論的乱数（同じ譜面をもう一度遊ぶ用） =====
+  // ===== 決定論的乱数 =====
   function mulberry32(seed) {
     let a = seed >>> 0;
     return function next() {
@@ -178,15 +180,13 @@
       }
     }
 
-    // 今回の対象：Density <= 1.25（下限なし）
-    // 16分 Light 288種類 + 8分 Light 84種類 = 計372種類
+    // Density <= 1.25（16分 Light 288種類 + 8分 Light 84種類 = 計372種類）
     return allPatterns.filter(p => p.density <= LIGHT_MAX_DENSITY);
   }
 
   const LIGHT_POOL = buildPatternPool();
 
   function calcTotalBeats(bpm) {
-    // 2分前後にしつつ、4拍子で綺麗に終わるように4の倍数に丸める
     const rawBeats = bpm * TARGET_MINUTES;
     return Math.max(4, Math.round(rawBeats / 4) * 4);
   }
@@ -194,8 +194,10 @@
   function generateChart(bpm, seed) {
     const rng = mulberry32(seed);
     const totalBeats = calcTotalBeats(bpm);
-    const stepMs = (60000 / bpm) / 4;
-    const steps = new Uint8Array(totalBeats * 4);
+    const beatMs = 60000 / bpm;
+    const stepMs = beatMs / STEPS_PER_BEAT; // 64分間隔 (ms)
+    const totalSteps = totalBeats * STEPS_PER_BEAT;
+    const steps = new Uint8Array(totalSteps); // 0 で初期化（空きステップ）
     const laneNotes = Array.from({ length: LANE_COUNT }, () => []);
 
     let prevLastMask = 0;
@@ -203,19 +205,15 @@
     let totalNoteCount = 0;
 
     for (let beat = 0; beat < totalBeats; beat++) {
-      // 直近 (BALANCE_WINDOW - 1) 拍の合計に今回を足して ±MAX_BALANCE 以内にする
       let windowSum = 0;
       const startIdx = Math.max(0, recentDeltas.length - (BALANCE_WINDOW - 1));
       for (let i = startIdx; i < recentDeltas.length; i++) {
         windowSum += recentDeltas[i];
       }
 
-      // 16分直後だけ縦連禁止（8分直後は prevLastMask === 0 なので自動で素通り）
       let candidates = LIGHT_POOL.filter(
         p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
       );
-
-      // 万が一候補が切れた場合の安全弁
       if (candidates.length === 0) {
         candidates = LIGHT_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
       }
@@ -224,12 +222,14 @@
       recentDeltas.push(chosen.delta);
       prevLastMask = chosen.steps[3];
 
-      const baseStep = beat * 4;
+      const baseStep = beat * STEPS_PER_BEAT;
       for (let sub = 0; sub < 4; sub++) {
         const mask = chosen.steps[sub];
-        const stepIndex = baseStep + sub;
-        steps[stepIndex] = mask;
         if (mask === 0) continue;
+
+        // 16分位置は64分換算で4ステップおき（sub * 4）
+        const stepIndex = baseStep + sub * SUBDIV_PER_16TH;
+        steps[stepIndex] = mask;
 
         const timeMs = stepIndex * stepMs;
         for (let lane = 0; lane < LANE_COUNT; lane++) {
@@ -245,9 +245,9 @@
       bpm,
       seed,
       totalBeats,
-      totalSteps: totalBeats * 4,
+      totalSteps,
       stepMs,
-      beatMs: 60000 / bpm,
+      beatMs,
       steps,
       laneNotes,
       totalNoteCount,
@@ -258,7 +258,7 @@
   class SoundEngine {
     constructor() {
       this.ctx = null;
-      this.keySoundEnabled = false; // あとから true にして音を作ればキー音が有効になる
+      this.keySoundEnabled = false;
     }
 
     ensureContext() {
@@ -295,7 +295,6 @@
       osc.stop(whenSec + durationSec + 0.01);
     }
 
-    // 将来のキー音追加用フック（いまは鳴らさない）
     playKeySound(_lane) {
       if (!this.keySoundEnabled || !this.ctx) return;
       this.scheduleClick(this.ctx.currentTime, 980, 0.14, 0.03);
@@ -346,8 +345,9 @@
     backSetupBtn: document.getElementById('back-setup-btn'),
   };
 
-  // グリッドDOM（7行×4列＝28マス）を事前生成
+  // グリッドDOM（24行×4列＝96マス）を事前生成＆差分更新用バッファを用意
   const gridCells = [];
+  const renderedMasks = new Uint8Array(GRID_ROWS);
   for (let row = 0; row < GRID_ROWS; row++) {
     const rowCells = [];
     for (let lane = 0; lane < LANE_COUNT; lane++) {
@@ -404,7 +404,7 @@
     const durationSec = Math.round((totalBeats * 60) / settings.bpm);
     const min = Math.floor(durationSec / 60);
     const sec = String(durationSec % 60).padStart(2, '0');
-    const lookaheadMs = Math.round((GRID_ROWS - 1) * ((60000 / settings.bpm) / 4));
+    const lookaheadMs = Math.round((GRID_ROWS - 1) * ((60000 / settings.bpm) / STEPS_PER_BEAT));
     els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}） / 先読み ${lookaheadMs}ms`;
     saveSettings();
   }
@@ -487,7 +487,6 @@
     lastSeed = useSeed;
     const chart = generateChart(settings.bpm, useSeed);
 
-    // 準備拍8拍の開始時刻（少しだけ猶予を置いて Web Audio の初回スケジュールを安定させる）
     const prepStartSec = sound.now + 0.12;
     const songStartSec = prepStartSec + (PREP_BEATS * chart.beatMs) / 1000;
 
@@ -530,7 +529,6 @@
     return (sound.now - session.songStartSec) * 1000;
   }
 
-  // メトロノーム先読みスケジューラ（+180ms先まで正確に予約）
   function scheduleMetronome() {
     const { chart, songStartSec } = session;
     const beatSec = chart.beatMs / 1000;
@@ -542,11 +540,9 @@
       if (beatTimeSec > horizonSec) break;
 
       if (beat >= -PREP_BEATS && beat < -PREP_BEATS + COUNT_BEATS) {
-        // 準備拍1〜4拍目（カウント音）
         const isFirst = beat === -PREP_BEATS;
         sound.scheduleClick(beatTimeSec, isFirst ? 1120 : 880, isFirst ? 0.24 : 0.18, 0.05);
       } else if (beat >= 0) {
-        // プレイ中の4分メトロノーム（4拍ごとの頭だけ少し高め）
         const isDownbeat = beat % 4 === 0;
         sound.scheduleClick(beatTimeSec, isDownbeat ? 780 : 560, isDownbeat ? 0.16 : 0.11, 0.04);
       }
@@ -555,29 +551,36 @@
   }
 
   function clearGridVisual() {
+    renderedMasks.fill(0);
     for (let row = 0; row < GRID_ROWS; row++) {
+      const baseCls = row === GRID_ROWS - 1 ? 'cell judge-row' : 'cell';
       for (let lane = 0; lane < LANE_COUNT; lane++) {
-        gridCells[row][lane].className = row === GRID_ROWS - 1 ? 'cell judge-row' : 'cell';
+        gridCells[row][lane].className = baseCls;
       }
     }
   }
 
+  // 差分更新：前のステップから点灯が変わったマスだけクラスを書きかえる
   function renderGridAtStep(currentStep) {
     const { steps, totalSteps } = session.chart;
     for (let row = 0; row < GRID_ROWS; row++) {
-      // row 6 (最下段) = currentStep + 0, row 0 (最上段) = currentStep + 6
       const stepIdx = currentStep + (GRID_ROWS - 1 - row);
-      const mask = stepIdx >= 0 && stepIdx < totalSteps ? steps[stepIdx] : 0;
+      const nextMask = stepIdx >= 0 && stepIdx < totalSteps ? steps[stepIdx] : 0;
+      const prevMask = renderedMasks[row];
+      if (nextMask === prevMask) continue;
+
+      const changed = nextMask ^ prevMask;
       const isJudgeRow = row === GRID_ROWS - 1;
+      const baseCls = isJudgeRow ? 'cell judge-row' : 'cell';
+      const litCls = isJudgeRow ? 'cell judge-row lit-judge' : 'cell lit-upper';
 
       for (let lane = 0; lane < LANE_COUNT; lane++) {
-        const lit = (mask & (1 << lane)) !== 0;
-        let cls = isJudgeRow ? 'cell judge-row' : 'cell';
-        if (lit) {
-          cls += isJudgeRow ? ' lit-judge' : ' lit-upper';
+        const bit = 1 << lane;
+        if (changed & bit) {
+          gridCells[row][lane].className = (nextMask & bit) ? litCls : baseCls;
         }
-        gridCells[row][lane].className = cls;
       }
+      renderedMasks[row] = nextMask;
     }
   }
 
@@ -633,11 +636,8 @@
   function handleLanePress(lane) {
     if (!session || session.finished) return;
 
-    // 将来のキー音用フック
     sound.playKeySound(lane);
 
-    // 判定基準時刻：音基準に対して +offsetB ずらした時刻がジャストになるため、
-    // 入力側の比較時刻は audioElapsed - offsetB
     const judgeNowMs = getAudioElapsedMs() - settings.offsetB;
     processMissedNotes(judgeNowMs);
 
@@ -646,10 +646,9 @@
     if (cursor >= notes.length) return;
 
     const target = notes[cursor];
-    const diffMs = judgeNowMs - target.timeMs; // 負=FAST, 正=LATE
+    const diffMs = judgeNowMs - target.timeMs;
     const absDiff = Math.abs(diffMs);
 
-    // 判定窓より早すぎる空打ちは何もしない
     if (absDiff > BAD_WINDOW_MS) return;
 
     target.judged = true;
@@ -666,7 +665,6 @@
       if (session.combo > session.maxCombo) session.maxCombo = session.combo;
       updateHudJudgment('GOOD', diffMs);
     } else {
-      // 仕様：BADではコンボが途切れない
       session.counts.bad++;
       session.combo++;
       if (session.combo > session.maxCombo) session.maxCombo = session.combo;
@@ -703,7 +701,6 @@
 
     const audioElapsedMs = getAudioElapsedMs();
     const judgeNowMs = audioElapsedMs - settings.offsetB;
-    // 見た目時刻：Offset A が + のとき、判定ジャストより A ms 早く最下段に点灯する
     const visualElapsedMs = audioElapsedMs - settings.offsetB + settings.offsetA;
 
     const { chart } = session;
@@ -714,7 +711,6 @@
       session.lastRenderedStep = currentStep;
     }
 
-    // 準備拍のカウント表示（最初の判定が出る前まで）
     if (!session.hasJudged && audioElapsedMs < 0) {
       const prepBeatElapsed = Math.floor((audioElapsedMs + PREP_BEATS * chart.beatMs) / chart.beatMs);
       if (prepBeatElapsed >= 0 && prepBeatElapsed < COUNT_BEATS) {
@@ -724,15 +720,12 @@
       }
     }
 
-    // 見逃し判定
     processMissedNotes(judgeNowMs);
 
-    // 進行バー
     const totalDurationMs = chart.totalSteps * chart.stepMs;
     const progress = Math.max(0, Math.min(1, audioElapsedMs / totalDurationMs));
     els.progressFill.style.width = `${(progress * 100).toFixed(2)}%`;
 
-    // 最終ノーツの判定窓＋余韻が過ぎたらリザルトへ
     if (judgeNowMs > totalDurationMs + BAD_WINDOW_MS + 450) {
       finishSession();
       return;
@@ -745,7 +738,6 @@
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
 
-    // 設定画面のキー変更モード
     if (activeView === 'setup' && listeningLane !== -1) {
       e.preventDefault();
       if (e.code === 'Escape') {
@@ -754,7 +746,6 @@
         renderKeybinds();
         return;
       }
-      // 他のレーンと重複していたら入れ替え
       const dupIdx = settings.keys.indexOf(e.code);
       if (dupIdx !== -1 && dupIdx !== listeningLane) {
         settings.keys[dupIdx] = settings.keys[listeningLane];
@@ -767,7 +758,6 @@
       return;
     }
 
-    // プレイ画面の入力
     if (activeView === 'play' && session) {
       if (e.code === 'Escape') {
         e.preventDefault();
