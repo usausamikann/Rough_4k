@@ -4,6 +4,12 @@
   --bg-bottom: #e9eef5;
   --ink: #1e293b;
   --ink-muted: #64748b;
+  --judge-good: #f08c00;
+  --judge-bad: #16803d;
+  --judge-miss: #000000;
+  --judge-fast: #0072c6;
+  --judge-late: #d71920;
+  --hud-combo-size: 2.6rem;
   /* 24行しきつめ・1:4横長バー（画面高さと幅に合わせて自動調整） */
   --cell-h: clamp(14px, min(calc((100vh - 205px) / 26), calc((100vw - 80px) / 16.8)), 28px);
   --cell-w: calc(var(--cell-h) * 4);
@@ -326,6 +332,31 @@ input[type="range"] {
   border: 1px solid rgba(15, 23, 42, 0.14);
 }
 
+.judge-settings {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 10px;
+}
+
+.judge-settings label {
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.judge-settings select {
+  min-width: 0;
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.84rem;
+}
+
 /* ===== プレイ画面 ===== */
 #play-view {
   min-height: calc(100vh - 32px);
@@ -363,6 +394,10 @@ input[type="range"] {
 
 .play-stage {
   --judge-gap: 12px;
+  --judge-width: 160px;
+  /* 左右に判定表示のための余白を確保。十分広い画面では従来と同じサイズ。 */
+  --cell-h: clamp(14px, min(calc((100vh - 205px) / 26), calc((100vw - 420px) / 16)), 28px);
+  --cell-w: calc(var(--cell-h) * 4);
   margin: auto 0;
   width: 100%;
   display: grid;
@@ -406,39 +441,43 @@ input[type="range"] {
 }
 
 .hud-judge.good {
-  color: var(--base-color);
+  color: var(--judge-good);
 }
 
 .hud-judge.bad {
-  color: #d97706;
+  color: var(--judge-bad);
 }
 
 .hud-judge.miss {
-  color: #e11d48;
+  color: var(--judge-miss);
 }
 
 .judge-display {
   grid-area: judge;
-  align-self: end;
+  align-self: center;
   justify-self: start;
   margin-inline-start: var(--judge-gap);
-  margin-bottom: 64px;
-  width: 96px;
+  width: var(--judge-width);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  font-size: 0.84rem;
-  font-weight: 700;
-  line-height: 1.25;
-  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  line-height: 1;
   white-space: nowrap;
   pointer-events: none;
 }
 
 .judge-display .hud-judge {
-  font-size: 1rem;
-  font-weight: 800;
+  font-size: var(--hud-combo-size);
+  line-height: 1.1;
+  min-height: 1.1em;
+}
+
+.judge-display .hud-timing {
+  font-size: 2.3rem;
+  line-height: 1.1;
+  min-height: 1.1em;
 }
 
 .play-stage[data-judge-side="left"] > .judge-display {
@@ -447,10 +486,22 @@ input[type="range"] {
   margin-inline-end: var(--judge-gap);
 }
 
-/* 狭い画面では左右の余白が不足するため、グリッド上部へ退避する */
-@media (max-width: 740px) {
+/* 高さはグリッドの上下端・中央を基準にする */
+.play-stage[data-judge-position="top"] > .judge-display {
+  align-self: start;
+  margin-top: 12px;
+}
+
+.play-stage[data-judge-position="bottom"] > .judge-display {
+  align-self: end;
+  margin-bottom: 12px;
+}
+
+/* 狭い画面では判定を上部へ退避し、グリッドの高さを調整する */
+@media (max-width: 680px) {
   .play-stage,
   .play-stage[data-judge-side="left"] {
+    --cell-h: clamp(10px, min(calc((100vh - 265px) / 26), calc((100vw - 80px) / 16.8)), 28px);
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas:
       "combo"
@@ -460,14 +511,15 @@ input[type="range"] {
   }
 
   .play-stage > .judge-display,
-  .play-stage[data-judge-side="left"] > .judge-display {
+  .play-stage[data-judge-side="left"] > .judge-display,
+  .play-stage[data-judge-position="top"] > .judge-display,
+  .play-stage[data-judge-position="bottom"] > .judge-display {
     width: auto;
-    height: 24px;
+    height: 88px;
     align-self: center;
     justify-self: center;
     margin: 0;
-    flex-direction: row;
-    gap: 12px;
+    gap: 2px;
   }
 
   .play-stage > .hud {
@@ -477,19 +529,15 @@ input[type="range"] {
 }
 
 .hud-timing.fast {
-  color: #0284c7;
+  color: var(--judge-fast);
 }
 
 .hud-timing.late {
-  color: #e11d48;
-}
-
-.hud-timing.just {
-  color: #059669;
+  color: var(--judge-late);
 }
 
 .hud-combo {
-  font-size: 2.6rem;
+  font-size: var(--hud-combo-size);
   font-weight: 800;
   letter-spacing: 0.06em;
   line-height: 1.1;
@@ -624,15 +672,15 @@ input[type="range"] {
 }
 
 .judge-badge.good {
-  color: var(--base-color);
+  color: var(--judge-good);
 }
 
 .judge-badge.bad {
-  color: #d97706;
+  color: var(--judge-bad);
 }
 
 .judge-badge.miss {
-  color: #e11d48;
+  color: var(--judge-miss);
 }
 
 .result-timing {
