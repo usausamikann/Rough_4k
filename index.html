@@ -104,16 +104,16 @@
         <button type="button" id="abort-btn" class="ghost-btn">中断 (Esc)</button>
       </div>
 
-      <div class="play-stage">
+      <div class="play-stage" data-judge-side="right">
         <div class="hud">
           <div id="hud-combo" class="hud-combo count">READY</div>
-          <div class="hud-sub">
-            <span id="hud-judge" class="hud-judge">&nbsp;</span>
-            <span id="hud-timing" class="hud-timing">&nbsp;</span>
-          </div>
         </div>
 
         <div id="grid" class="grid" aria-label="4K Grid Playfield"></div>
+        <div class="judge-display">
+          <span id="hud-judge" class="hud-judge">&nbsp;</span>
+          <span id="hud-timing" class="hud-timing">&nbsp;</span>
+        </div>
         <div id="lane-guides" class="lane-guides"></div>
       </div>
     </section>
