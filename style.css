@@ -426,13 +426,14 @@ input[type="range"] {
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
-/* 未点灯：白の半透明ガラスバー */
+/* 未点灯：ベースカラーを薄く混ぜたガラスバー */
 .cell {
   width: var(--cell-w);
   height: var(--cell-h);
   border-radius: var(--cell-radius);
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.48) 65%, rgba(241, 245, 249, 0.4) 100%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.35) 0%, rgba(255, 255, 255, 0.05) 100%),
+    color-mix(in srgb, var(--base-color) 18%, #ffffff);
   border: 1px solid rgba(15, 23, 42, 0.1);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.95),
@@ -441,8 +442,6 @@ input[type="range"] {
 
 /* 最下段（判定ライン）の未点灯枠をはっきり表示 */
 .cell.judge-row {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(226, 232, 240, 0.65) 100%);
   border: 1.5px solid rgba(15, 23, 42, 0.42);
   box-shadow:
     inset 0 1px 1.5px rgba(255, 255, 255, 1),
