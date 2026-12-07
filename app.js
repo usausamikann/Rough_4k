@@ -5,6 +5,9 @@
   const GRID_ROWS = 24;            // 縦24行（最下段=0ステップ先 〜 最上段=23ステップ先）
   const SUBDIV_PER_16TH = 4;       // 16分音符1つ＝64分4ステップ
   const STEPS_PER_BEAT = 4 * SUBDIV_PER_16TH; // 1拍＝16ステップ（64分間隔）
+  const DEFAULT_SCROLL_ROWS = 4;  // 16分音符あたりの描画行数（従来と同じ）
+  const MIN_SCROLL_ROWS = 1;
+  const MAX_SCROLL_ROWS = 6;
   const LANE_COUNT = 4;            // 固定4鍵
   const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
   const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
@@ -70,6 +73,7 @@
   function loadSettings() {
     const fallback = {
       bpm: 180,
+      scrollRows: DEFAULT_SCROLL_ROWS,
       colorHex: DEFAULT_COLOR,
       offsetA: 0,
       offsetB: 0,
@@ -85,6 +89,7 @@
       const parsed = JSON.parse(raw);
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
+        scrollRows: clampInt(parsed.scrollRows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS),
         colorHex: findColorPreset(parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
@@ -310,6 +315,20 @@
     }
   }
 
+  // 譜面は16分位置にのみノーツを持つ。描画用だけを整数倍率で再配置する。
+  // 判定用の時刻・中点・元の譜面配列は変更しない。
+  function buildRenderTimeline(chart, scrollRows) {
+    const stepMs = chart.stepMs * SUBDIV_PER_16TH / scrollRows;
+    if (scrollRows === SUBDIV_PER_16TH) {
+      return { steps: chart.steps, stepMs: chart.stepMs };
+    }
+    const steps = new Uint8Array(chart.totalBeats * 4 * scrollRows);
+    for (let i = 0; i < chart.totalSteps; i += SUBDIV_PER_16TH) {
+      steps[(i / SUBDIV_PER_16TH) * scrollRows] = chart.steps[i];
+    }
+    return { steps, stepMs };
+  }
+
   // ===== サウンドエンジン（Web Audio API 合成・キー音拡張フック付き） =====
   class SoundEngine {
     constructor() {
@@ -370,6 +389,10 @@
     bpmInput: document.getElementById('bpm-input'),
     bpmRange: document.getElementById('bpm-range'),
     bpmMeta: document.getElementById('bpm-meta'),
+    speedDown: document.getElementById('speed-down'),
+    speedUp: document.getElementById('speed-up'),
+    speedLevels: document.getElementById('speed-levels'),
+    speedMeta: document.getElementById('speed-meta'),
     colorName: document.getElementById('color-name'),
     colorSwatches: document.getElementById('color-swatches'),
     offsetA: document.getElementById('offset-a'),
@@ -474,9 +497,22 @@
     const durationSec = Math.round((totalBeats * 60) / settings.bpm);
     const min = Math.floor(durationSec / 60);
     const sec = String(durationSec % 60).padStart(2, '0');
-    const lookaheadMs = Math.round((GRID_ROWS - 1) * ((60000 / settings.bpm) / STEPS_PER_BEAT));
+    const lookaheadMs = Math.round((GRID_ROWS - 1) * (60000 / settings.bpm / 4 / settings.scrollRows));
     els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}） / 先読み ${lookaheadMs}ms`;
+    els.speedMeta.textContent = `先読み ${lookaheadMs}ms`;
     saveSettings();
+  }
+
+  function syncSpeedUI(rows) {
+    settings.scrollRows = clampInt(rows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS);
+    for (const btn of els.speedLevels.children) {
+      const selected = Number(btn.dataset.speed) === settings.scrollRows;
+      btn.classList.toggle('selected', selected);
+      btn.setAttribute('aria-pressed', String(selected));
+    }
+    els.speedDown.disabled = settings.scrollRows === MIN_SCROLL_ROWS;
+    els.speedUp.disabled = settings.scrollRows === MAX_SCROLL_ROWS;
+    syncBpmUI(settings.bpm);
   }
 
   function syncOffsetUI() {
@@ -523,6 +559,12 @@
       settings[key] = els[key].value;
       syncJudgeUI();
     });
+  }
+
+  els.speedDown.addEventListener('click', () => syncSpeedUI(settings.scrollRows - 1));
+  els.speedUp.addEventListener('click', () => syncSpeedUI(settings.scrollRows + 1));
+  for (const btn of els.speedLevels.children) {
+    btn.addEventListener('click', () => syncSpeedUI(btn.dataset.speed));
   }
 
   els.bpmInput.addEventListener('change', () => syncBpmUI(els.bpmInput.value));
@@ -572,12 +614,14 @@
     const useSeed = seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
     lastSeed = useSeed;
     const chart = generateChart(settings.bpm, useSeed);
+    const renderTimeline = buildRenderTimeline(chart, settings.scrollRows);
 
     const prepStartSec = sound.now + 0.12;
     const songStartSec = prepStartSec + (PREP_BEATS * chart.beatMs) / 1000;
 
     session = {
       chart,
+      renderTimeline,
       prepStartSec,
       songStartSec,
       nextScheduleBeat: -PREP_BEATS,
@@ -649,10 +693,10 @@
 
   // 差分更新：前のステップから点灯が変わったマスだけクラスを書きかえる
   function renderGridAtStep(currentStep) {
-    const { steps, totalSteps } = session.chart;
+    const { steps } = session.renderTimeline;
     for (let row = 0; row < GRID_ROWS; row++) {
       const stepIdx = currentStep + (GRID_ROWS - 1 - row);
-      const nextMask = stepIdx >= 0 && stepIdx < totalSteps ? steps[stepIdx] : 0;
+      const nextMask = stepIdx >= 0 && stepIdx < steps.length ? steps[stepIdx] : 0;
       const prevMask = renderedMasks[row];
       if (nextMask === prevMask) continue;
 
@@ -805,7 +849,7 @@
     const visualElapsedMs = audioElapsedMs - settings.offsetB + settings.offsetA;
 
     const { chart } = session;
-    const currentStep = Math.floor(visualElapsedMs / chart.stepMs);
+    const currentStep = Math.floor(visualElapsedMs / session.renderTimeline.stepMs);
 
     if (currentStep !== session.lastRenderedStep) {
       renderGridAtStep(currentStep);
@@ -890,7 +934,7 @@
   // 初期描画
   renderSwatches();
   applyColor(settings.colorHex);
-  syncBpmUI(settings.bpm);
+  syncSpeedUI(settings.scrollRows);
   syncOffsetUI();
   syncJudgeUI();
   renderKeybinds();
