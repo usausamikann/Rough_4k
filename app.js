@@ -250,10 +250,11 @@
   const PATTERN_POOL = buildPatternPool();
   const PRACTICE_POOL = PATTERN_POOL.filter(p => p.kind === '8th');
 
-  // Density 1, 1.25, 1.5, 1.75, 2 の順。譜面全体の出現比率（百分率）。
+  // Density 1, 1.25, 1.5, 1.75, 2 の順。譜面全体の相対出現比率。
+  // 配列長が密度上限を決める。範囲外の階級はフォールバックでも使用しない。
   const MODE_DENSITY_WEIGHTS = {
-    'super-light': [83, 12, 3, 1, 1],
-    light: [55, 25, 12, 6, 2],
+    'super-light': [1, 1],
+    light: [3, 2, 1],
   };
   const DENSITY_POOLS = Array.from({ length: 5 }, (_, i) =>
     PATTERN_POOL.filter(p => p.density === 1 + i / 4)
@@ -277,13 +278,13 @@
   }
 
   function chooseDensityPattern(prevLastMask, windowSum, remaining, rng) {
-    const legal = DENSITY_INDEX[prevLastMask].map(pool =>
+    const legal = DENSITY_INDEX[prevLastMask].slice(0, remaining.length).map(pool =>
       pool.filter(p => Math.abs(windowSum + p.delta) <= MAX_BALANCE)
     );
     const weights = remaining.map((n, i) => legal[i].length ? Math.max(0, n) : 0);
     let total = weights.reduce((a, b) => a + b, 0);
     if (total === 0) {
-      // 残数のある階級がすべて使用不能なら、最も近い密度の合法階級へ。
+      // 残数のある階級がすべて使用不能なら、モード内の最も近い密度の合法階級へ。
       // 結合条件と左右制約は緩めない。達成済み階級も候補になる。
       let distance = Infinity;
       for (let i = 0; i < legal.length; i++) {

@@ -24,8 +24,8 @@ test('density groups cover all patterns and practice remains eighth-only',()=>{
   assert.deepEqual(PRACTICE_POOL,PATTERN_POOL.filter(p=>p.kind==='8th'));
   assert.equal(PRACTICE_POOL.length,121);
   for(let i=0;i<5;i++) assert.deepEqual(DENSITY_POOLS[i],PATTERN_POOL.filter(p=>p.density===1+i/4));
-  assert.deepEqual(MODE_DENSITY_WEIGHTS['super-light'],[83,12,3,1,1]);
-  assert.deepEqual(MODE_DENSITY_WEIGHTS.light,[55,25,12,6,2]);
+  assert.deepEqual(MODE_DENSITY_WEIGHTS['super-light'],[1,1]);
+  assert.deepEqual(MODE_DENSITY_WEIGHTS.light,[3,2,1]);
 });
 test('index is exact and mirror symmetric; legal continuation always exists',()=>{
   const mirror=m=>((m&1)<<3)|((m&2)<<1)|((m&4)>>1)|((m&8)>>3);
@@ -41,15 +41,16 @@ test('index is exact and mirror symmetric; legal continuation always exists',()=
   }
 });
 test('largest remainder quotas match the beat count and requested mean for all BPMs',()=>{
-  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS['super-light']),[299,43,11,4,3]);
-  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS.light),[198,90,43,22,7]);
+  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS['super-light']),[180,180]);
+  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS.light),[180,120,60]);
   for(let bpm=60;bpm<=240;bpm++){
     const beats=Math.round(bpm*2/4)*4;
     for(const [mode,w] of Object.entries(MODE_DENSITY_WEIGHTS)){
       const targets=densityTargets(beats,w);
       assert.equal(targets.reduce((a,b)=>a+b,0),beats);
       const mean=targets.reduce((s,n,i)=>s+n*(1+i/4),0)/beats;
-      assert.ok(mode==='super-light'?mean>=1&&mean<=1.125:mean>=1.125&&mean<=1.25);
+      if(mode==='super-light') assert.equal(mean,1.125);
+      else assert.ok(Math.abs(mean-7/6)<=0.5/beats);
     }
   }
 });
@@ -69,7 +70,7 @@ test('weighted draw skips exhausted and illegal tiers and fallback preserves bot
 });
 test('generated charts obey mode, adjacent-note and rolling balance rules and density quotas',()=>{
   for(const mode of MODE_IDS){
-    const pool=mode==='practice-8-beat'?PRACTICE_POOL:PATTERN_POOL;
+    const pool=mode==='practice-8-beat'?PRACTICE_POOL:DENSITY_POOLS.slice(0,MODE_DENSITY_WEIGHTS[mode].length).flat();
     const keys=new Set(pool.map(p=>p.steps.join(',')));
     for(const bpm of [60,160,180,240]) for(let seed=0;seed<100;seed++){
       const c=generateChart(bpm,seed,mode);
@@ -94,9 +95,10 @@ test('generated charts obey mode, adjacent-note and rolling balance rules and de
       assert.equal(total,c.laneNotes.reduce((n,l)=>n+l.length,0));
       if(mode!=='practice-8-beat'){
         const density=total/(4*c.totalBeats);
-        assert.ok(mode==='super-light'?density>=1&&density<=1.125:density>=1.125&&density<=1.25);
-        // この固定シード集合ではフォールバックなし、全5階級の目標数と一致。
-        assert.deepEqual(actual,densityTargets(c.totalBeats,MODE_DENSITY_WEIGHTS[mode]));
+         const targets=densityTargets(c.totalBeats,MODE_DENSITY_WEIGHTS[mode]);
+        assert.deepEqual(actual,[...targets,...Array(5-targets.length).fill(0)]);
+        if(mode==='super-light') assert.equal(density,1.125);
+        else assert.ok(Math.abs(density-7/6)<=0.5/c.totalBeats);
       }
     }
   }
@@ -129,4 +131,35 @@ test('old settings migrate to Light and mode selection persists',()=>{
   assert.equal(els.chartMode.value,'practice-8-beat');
   sync('invalid');
   assert.equal(saved,'light');
+});
+
+test('each permitted density has a legal candidate for every reachable ending mask and hand balance',()=>{
+  for(const w of Object.values(MODE_DENSITY_WEIGHTS)){
+    const pool=DENSITY_POOLS.slice(0,w.length).flat();
+    const endings=new Set([0,...pool.map(p=>p.steps[3])]);
+    for(const prev of endings) for(let sum=-8;sum<=8;sum++) for(let tier=0;tier<w.length;tier++){
+      const legal=DENSITY_INDEX[prev][tier].filter(p=>Math.abs(sum+p.delta)<=8);
+      assert.ok(legal.length>0);
+      const quota=w.map((_,i)=>i===tier?1:0);
+      const chosen=chooseDensityPattern(prev,sum,quota,()=>0.999999);
+      assert.equal(chosen.density,1+tier/4);
+      assert.equal(quota[tier],0);
+    }
+  }
+});
+test('density cap is respected even when the desired tier needs a fallback',()=>{
+  // Force a nonstandard predecessor and hand balance where a tier is unavailable,
+  // then verify that any successful fallback stays within the supplied mode range.
+  for(const w of Object.values(MODE_DENSITY_WEIGHTS)){
+    for(let prev=0;prev<16;prev++) for(let sum=-8;sum<=8;sum++){
+      const legal=DENSITY_INDEX[prev].slice(0,w.length).map(g=>g.filter(p=>Math.abs(sum+p.delta)<=8));
+      if(!legal.some(g=>g.length)) continue;
+      for(let tier=0;tier<w.length;tier++){
+        const quota=w.map((_,i)=>i===tier?1:0);
+        const p=chooseDensityPattern(prev,sum,quota,()=>0.999999);
+        assert.ok(p.density<=1+(w.length-1)/4);
+        assert.ok((p.steps[0]&prev)===0&&Math.abs(sum+p.delta)<=8);
+      }
+    }
+  }
 });
