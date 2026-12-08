@@ -60,18 +60,82 @@ test('old saved settings default to level 4; new values and bounds load',()=>{
 });
 test('speed UI updates selection, arrows, saved setting, and BPM-dependent lookahead',()=>{
   const code=section('  function syncBpmUI(','  function syncOffsetUI(');
-  const settings={bpm:240,scrollRows:4};
+  const settings={bpm:240,scrollRows:4,suddenRows:0};
   const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(k,v){this[k]=v}},setAttribute(k,v){this[k]=v}}));
-  const els={bpmInput:{},bpmRange:{},bpmMeta:{},speedMeta:{},speedLevels:{children},speedDown:{},speedUp:{}};
+  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{}};
   let saved;
   const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS',code+'\nreturn {syncSpeedUI,syncBpmUI};')(settings,els,(v,min,max,f)=>Number.isNaN(parseInt(v,10))?f:Math.max(min,Math.min(max,parseInt(v,10))),bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4);
   api.syncSpeedUI(2);
   assert.equal(saved.scrollRows,2);
   assert.equal(children[1]['aria-pressed'],'true');
-  assert.equal(els.speedMeta.textContent, '先読み 719ms');
+  assert.equal(els.lookaheadValue.textContent, '719ms');
   api.syncBpmUI(120);
-  assert.equal(els.speedMeta.textContent, '先読み 1438ms');
+  assert.equal(els.lookaheadValue.textContent, '1438ms');
   api.syncSpeedUI(1); assert.equal(els.speedDown.disabled,true);
   api.syncSpeedUI(6); assert.equal(els.speedUp.disabled,true);
   assert.equal(els.speedDown.disabled,false);
+});
+
+test('sudden settings migrate, persist, and clamp to 0–18 rows',()=>{
+  const code=section('  const GRID_ROWS','  function formatKeyCode');
+  for(const [value,expected] of [[undefined,0],[0,0],[6,6],[18,18],[-1,0],[23,18],['invalid',0]]){
+    const store={getItem:()=>JSON.stringify({bpm:220,scrollRows:2,suddenRows:value})};
+    const s=new Function('localStorage',code+'\nreturn settings;')(store);
+    assert.equal(s.suddenRows,expected);
+    assert.equal(s.scrollRows,2);
+  }
+});
+test('single lookahead value updates for BPM, speed, and sudden cover',()=>{
+  const code=section('  function syncBpmUI(','  function syncOffsetUI(');
+  const settings={bpm:240,scrollRows:4,suddenRows:0};
+  const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(){}},setAttribute(){}}));
+  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{},suddenRange:{setAttribute(k,v){this[k]=v}},suddenValue:{}};
+  let saved;
+  const clampInt=(v,min,max,f)=>Number.isNaN(parseInt(v,10))?f:Math.max(min,Math.min(max,parseInt(v,10)));
+  const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS','MAX_SUDDEN_ROWS','DEFAULT_SUDDEN_ROWS',code+'\nreturn {syncBpmUI,syncSpeedUI,syncSuddenUI};')(settings,els,clampInt,bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4,18,0);
+  api.syncBpmUI(240);
+  assert.equal(els.lookaheadValue.textContent,'359ms');
+  assert.equal(els.bpmMeta.textContent,'480拍（約 2:00）');
+  api.syncSpeedUI(2);
+  assert.equal(els.lookaheadValue.textContent,'719ms');
+  api.syncSuddenUI(6);
+  assert.equal(els.lookaheadValue.textContent,'531ms');
+  assert.equal(els.suddenValue.textContent,'6行');
+  assert.equal(els.suddenRange['aria-valuetext'],'6行');
+  assert.equal(saved.suddenRows,6);
+  api.syncBpmUI(120);
+  assert.equal(els.lookaheadValue.textContent,'1063ms');
+  api.syncSuddenUI(999);
+  assert.equal(saved.suddenRows,18);
+  assert.equal(els.lookaheadValue.textContent,'313ms');
+  api.syncSuddenUI(-1);
+  assert.equal(saved.suddenRows,0);
+  assert.equal(els.lookaheadValue.textContent,'1438ms');
+});
+test('covered cells receive no frame updates; visible grid and judge row stay identical',()=>{
+  const code=section('  function clearGridVisual(','  function setHudCount(');
+  function make(h){
+    const session={suddenRows:h,renderTimeline:{steps:Uint8Array.from({length:64},(_,i)=>i%4===0?1<<((i/4)%4):0)}};
+    const gridCells=Array.from({length:24},()=>Array.from({length:4},()=>({className:''})));
+    const renderedMasks=new Uint8Array(24);
+    const api=new Function('session','gridCells','renderedMasks','GRID_ROWS','LANE_COUNT',code+'\nreturn {clearGridVisual,renderGridAtStep};')(session,gridCells,renderedMasks,24,4);
+    api.clearGridVisual();
+    return {api,gridCells,renderedMasks};
+  }
+  for(const h of [0,1,6,18]){
+    const full=make(0), covered=make(h);
+    for(const step of [-23,-17,-5,0,1,4,8,62,64]){
+      full.api.renderGridAtStep(step);
+      covered.api.renderGridAtStep(step);
+      for(let row=0;row<24;row++){
+        if(row<h){
+          assert.equal(covered.renderedMasks[row],0);
+          for(const cell of covered.gridCells[row]) assert.equal(cell.className,'cell');
+        }else{
+          assert.equal(covered.renderedMasks[row],full.renderedMasks[row]);
+          assert.deepEqual(covered.gridCells[row],full.gridCells[row]);
+        }
+      }
+    }
+  }
 });
