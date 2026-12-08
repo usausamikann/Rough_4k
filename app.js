@@ -248,11 +248,68 @@
   }
 
   const PATTERN_POOL = buildPatternPool();
-  const MODE_POOLS = {
-    'practice-8-beat': PATTERN_POOL.filter(p => p.kind === '8th'),
-    'super-light': PATTERN_POOL.filter(p => p.density >= 1 && p.density <= 1.125),
-    light: PATTERN_POOL.filter(p => p.density >= 1.125 && p.density <= 1.25),
+  const PRACTICE_POOL = PATTERN_POOL.filter(p => p.kind === '8th');
+
+  // Density 1, 1.25, 1.5, 1.75, 2 の順。譜面全体の出現比率（百分率）。
+  const MODE_DENSITY_WEIGHTS = {
+    'super-light': [83, 12, 3, 1, 1],
+    light: [55, 25, 12, 6, 2],
   };
+  const DENSITY_POOLS = Array.from({ length: 5 }, (_, i) =>
+    PATTERN_POOL.filter(p => p.density === 1 + i / 4)
+  );
+  // H[直前マスク][密度階級]。パターン実体は複製せず参照のみを保持する。
+  const DENSITY_INDEX = Array.from({ length: 16 }, (_, prev) =>
+    DENSITY_POOLS.map(pool => pool.filter(p => (prev & p.steps[0]) === 0))
+  );
+
+  // 最大剰余法で拍数に合わせた整数の目標出現数を作る。
+  function densityTargets(totalBeats, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const exact = weights.map(w => totalBeats * w / sum);
+    const targets = exact.map(Math.floor);
+    const order = exact.map((v, i) => i).sort((a, b) =>
+      (exact[b] - targets[b]) - (exact[a] - targets[a]) || a - b
+    );
+    const left = totalBeats - targets.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < left; i++) targets[order[i]]++;
+    return targets;
+  }
+
+  function chooseDensityPattern(prevLastMask, windowSum, remaining, rng) {
+    const legal = DENSITY_INDEX[prevLastMask].map(pool =>
+      pool.filter(p => Math.abs(windowSum + p.delta) <= MAX_BALANCE)
+    );
+    const weights = remaining.map((n, i) => legal[i].length ? Math.max(0, n) : 0);
+    let total = weights.reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      // 残数のある階級がすべて使用不能なら、最も近い密度の合法階級へ。
+      // 結合条件と左右制約は緩めない。達成済み階級も候補になる。
+      let distance = Infinity;
+      for (let i = 0; i < legal.length; i++) {
+        if (!legal[i].length) continue;
+        for (let j = 0; j < remaining.length; j++) {
+          if (remaining[j] > 0) distance = Math.min(distance, Math.abs(i - j));
+        }
+      }
+      for (let i = 0; i < legal.length; i++) {
+        if (legal[i].length && remaining.some((n, j) => n > 0 && Math.abs(i - j) === distance)) {
+          weights[i] = 1;
+          total++;
+        }
+      }
+    }
+    if (total === 0) throw new Error('No legal density pattern');
+
+    let draw = rng() * total;
+    let tier = 0;
+    while (tier < weights.length - 1 && draw >= weights[tier]) {
+      draw -= weights[tier++];
+    }
+    const candidates = legal[tier];
+    remaining[tier]--;
+    return candidates[Math.floor(rng() * candidates.length)];
+  }
 
   function calcTotalBeats(bpm) {
     const rawBeats = bpm * TARGET_MINUTES;
@@ -261,9 +318,10 @@
 
   function generateChart(bpm, seed, mode = DEFAULT_MODE) {
     if (!MODE_IDS.includes(mode)) mode = DEFAULT_MODE;
-    const pool = MODE_POOLS[mode];
     const rng = mulberry32(seed);
     const totalBeats = calcTotalBeats(bpm);
+    const remaining = mode === 'practice-8-beat'
+      ? null : densityTargets(totalBeats, MODE_DENSITY_WEIGHTS[mode]);
     const beatMs = 60000 / bpm;
     const stepMs = beatMs / STEPS_PER_BEAT; // 64分間隔 (ms)
     const totalSteps = totalBeats * STEPS_PER_BEAT;
@@ -281,14 +339,19 @@
         windowSum += recentDeltas[i];
       }
 
-      let candidates = pool.filter(
-        p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
-      );
-      if (candidates.length === 0) {
-        candidates = pool.filter(p => (prevLastMask & p.steps[0]) === 0);
+      let chosen;
+      if (remaining) {
+        chosen = chooseDensityPattern(prevLastMask, windowSum, remaining, rng);
+      } else {
+        // Practice 8 Beat は従来どおり8分全121種から一様抽選。
+        let candidates = PRACTICE_POOL.filter(
+          p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
+        );
+        if (candidates.length === 0) {
+          candidates = PRACTICE_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
+        }
+        chosen = candidates[Math.floor(rng() * candidates.length)];
       }
-
-      const chosen = candidates[Math.floor(rng() * candidates.length)];
       recentDeltas.push(chosen.delta);
       prevLastMask = chosen.steps[3];
 
