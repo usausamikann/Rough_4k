@@ -20,6 +20,7 @@
     'practice-8-beat': 'Practice 8 Beat',
     'super-light': 'Super Light',
     light: 'Light',
+    middle: 'Middle',
   };
   const MODE_IDS = Object.keys(MODE_LABELS);
   const BALANCE_WINDOW = 8;        // 左右負荷を見る直近拍数
@@ -255,6 +256,7 @@
   const MODE_DENSITY_WEIGHTS = {
     'super-light': [1, 1],
     light: [3, 2, 1],
+    middle: [2, 2, 1, 1],
   };
   const DENSITY_POOLS = Array.from({ length: 5 }, (_, i) =>
     PATTERN_POOL.filter(p => p.density === 1 + i / 4)
