@@ -47,7 +47,19 @@
             </div>
             <button type="button" id="speed-up" class="speed-arrow" aria-label="速度を上げる">▷ 速い</button>
           </div>
-          <p id="speed-meta" class="helper-text" aria-live="polite"></p>
+        </div>
+
+        <div class="setting-group">
+          <div class="setting-row">
+            <label for="sudden-range" class="setting-label">サドプラ</label>
+            <span id="sudden-value" class="helper-text">0行</span>
+          </div>
+          <input id="sudden-range" type="range" min="0" max="18" step="1" value="0" aria-valuetext="0行">
+        </div>
+
+        <div class="setting-group lookahead-row">
+          <span class="setting-label">先読み時間</span>
+          <output id="lookahead-value" for="bpm-input bpm-range speed-levels sudden-range" aria-live="polite">479ms</output>
         </div>
 
         <div class="setting-group">

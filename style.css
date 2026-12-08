@@ -243,6 +243,19 @@ input[type="range"] {
   outline: 2px solid #334155;
   outline-offset: 2px;
 }
+ 
+.lookahead-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lookahead-row output {
+  font-size: 0.86rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
 .swatch-grid {
   display: grid;
@@ -615,6 +628,7 @@ input[type="range"] {
 
 /* ===== 24×4 マス（1:4横長バー & Liquid 風ガラス表現） ===== */
 .grid {
+  position: relative;
   display: grid;
   grid-template-columns: repeat(4, var(--cell-w));
   grid-template-rows: repeat(24, var(--cell-h));
@@ -627,6 +641,18 @@ input[type="range"] {
   box-shadow:
     0 14px 32px rgba(15, 23, 42, 0.06),
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+/* サドプラ：上から指定行数を覆う。行間も含め、次の可視行の手前で止める。 */
+.grid::after {
+  content: "";
+  position: absolute;
+  top: 10px;
+  inset-inline: 12px;
+  height: calc(var(--sudden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
+  background: #000000;
+  pointer-events: none;
+  z-index: 1;
 }
 
 /* 未点灯：白の半透明ガラスバー */

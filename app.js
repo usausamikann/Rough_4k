@@ -8,6 +8,8 @@
   const DEFAULT_SCROLL_ROWS = 4;  // 16分音符あたりの描画行数（従来と同じ）
   const MIN_SCROLL_ROWS = 1;
   const MAX_SCROLL_ROWS = 6;
+  const DEFAULT_SUDDEN_ROWS = 0;
+  const MAX_SUDDEN_ROWS = 18;  // 判定ラインを含む下6行は常に表示する
   const LANE_COUNT = 4;            // 固定4鍵
   const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
   const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
@@ -74,6 +76,7 @@
     const fallback = {
       bpm: 180,
       scrollRows: DEFAULT_SCROLL_ROWS,
+      suddenRows: DEFAULT_SUDDEN_ROWS,
       colorHex: DEFAULT_COLOR,
       offsetA: 0,
       offsetB: 0,
@@ -90,6 +93,7 @@
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
         scrollRows: clampInt(parsed.scrollRows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS),
+        suddenRows: clampInt(parsed.suddenRows, 0, MAX_SUDDEN_ROWS, DEFAULT_SUDDEN_ROWS),
         colorHex: findColorPreset(parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
@@ -392,7 +396,9 @@
     speedDown: document.getElementById('speed-down'),
     speedUp: document.getElementById('speed-up'),
     speedLevels: document.getElementById('speed-levels'),
-    speedMeta: document.getElementById('speed-meta'),
+    suddenRange: document.getElementById('sudden-range'),
+    suddenValue: document.getElementById('sudden-value'),
+    lookaheadValue: document.getElementById('lookahead-value'),
     colorName: document.getElementById('color-name'),
     colorSwatches: document.getElementById('color-swatches'),
     offsetA: document.getElementById('offset-a'),
@@ -497,9 +503,8 @@
     const durationSec = Math.round((totalBeats * 60) / settings.bpm);
     const min = Math.floor(durationSec / 60);
     const sec = String(durationSec % 60).padStart(2, '0');
-    const lookaheadMs = Math.round((GRID_ROWS - 1) * (60000 / settings.bpm / 4 / settings.scrollRows));
-    els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}） / 先読み ${lookaheadMs}ms`;
-    els.speedMeta.textContent = `先読み ${lookaheadMs}ms`;
+    els.bpmMeta.textContent = `${totalBeats}拍（約 ${min}:${sec}）`;
+    syncLookaheadUI();
     saveSettings();
   }
 
@@ -512,7 +517,24 @@
     }
     els.speedDown.disabled = settings.scrollRows === MIN_SCROLL_ROWS;
     els.speedUp.disabled = settings.scrollRows === MAX_SCROLL_ROWS;
-    syncBpmUI(settings.bpm);
+    syncLookaheadUI();
+    saveSettings();
+  }
+
+  function syncSuddenUI(rows) {
+    settings.suddenRows = clampInt(rows, 0, MAX_SUDDEN_ROWS, DEFAULT_SUDDEN_ROWS);
+    els.suddenRange.value = settings.suddenRows;
+    els.suddenRange.setAttribute('aria-valuetext', `${settings.suddenRows}行`);
+    els.suddenValue.textContent = `${settings.suddenRows}行`;
+    syncLookaheadUI();
+    saveSettings();
+  }
+
+  // 最上可視行から判定ラインまでの移動時間（表示オフセットとは独立）。
+  function syncLookaheadUI() {
+    const visibleDistance = GRID_ROWS - 1 - settings.suddenRows;
+    const stepMs = 60000 / settings.bpm / 4 / settings.scrollRows;
+    els.lookaheadValue.textContent = `${Math.round(visibleDistance * stepMs)}ms`;
   }
 
   function syncOffsetUI() {
@@ -566,6 +588,9 @@
   for (const btn of els.speedLevels.children) {
     btn.addEventListener('click', () => syncSpeedUI(btn.dataset.speed));
   }
+
+  els.suddenRange.max = MAX_SUDDEN_ROWS;
+  els.suddenRange.addEventListener('input', () => syncSuddenUI(els.suddenRange.value));
 
   els.bpmInput.addEventListener('change', () => syncBpmUI(els.bpmInput.value));
   els.bpmRange.addEventListener('input', () => syncBpmUI(els.bpmRange.value));
@@ -622,6 +647,7 @@
     session = {
       chart,
       renderTimeline,
+      suddenRows: settings.suddenRows,
       prepStartSec,
       songStartSec,
       nextScheduleBeat: -PREP_BEATS,
@@ -643,6 +669,7 @@
     els.progressFill.style.width = '0%';
     setHudCount('READY');
     clearGridVisual();
+    els.grid.style.setProperty('--sudden-rows', String(session.suddenRows));
     renderKeybinds();
     showView('play');
 
@@ -694,7 +721,8 @@
   // 差分更新：前のステップから点灯が変わったマスだけクラスを書きかえる
   function renderGridAtStep(currentStep) {
     const { steps } = session.renderTimeline;
-    for (let row = 0; row < GRID_ROWS; row++) {
+    // 黒いカバーの下は点灯更新しない。座標とタイミングは従来通り。
+    for (let row = session.suddenRows; row < GRID_ROWS; row++) {
       const stepIdx = currentStep + (GRID_ROWS - 1 - row);
       const nextMask = stepIdx >= 0 && stepIdx < steps.length ? steps[stepIdx] : 0;
       const prevMask = renderedMasks[row];
@@ -934,7 +962,9 @@
   // 初期描画
   renderSwatches();
   applyColor(settings.colorHex);
+  syncBpmUI(settings.bpm);
   syncSpeedUI(settings.scrollRows);
+  syncSuddenUI(settings.suddenRows);
   syncOffsetUI();
   syncJudgeUI();
   renderKeybinds();
