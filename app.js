@@ -15,7 +15,13 @@
   const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
   const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
   const TARGET_MINUTES = 2;        // 譜面の目標長さ（約2分）
-  const LIGHT_MAX_DENSITY = 1.25;  // Lightの上限密度（下限なし）
+  const DEFAULT_MODE = 'light';
+  const MODE_LABELS = {
+    'practice-8-beat': 'Practice 8 Beat',
+    'super-light': 'Super Light',
+    light: 'Light',
+  };
+  const MODE_IDS = Object.keys(MODE_LABELS);
   const BALANCE_WINDOW = 8;        // 左右負荷を見る直近拍数
   const MAX_BALANCE = 8;           // 左右負荷の許容差
 
@@ -76,6 +82,7 @@
   function loadSettings() {
     const fallback = {
       bpm: 180,
+      mode: DEFAULT_MODE,
       scrollRows: DEFAULT_SCROLL_ROWS,
       suddenRows: DEFAULT_SUDDEN_ROWS,
       hiddenRows: DEFAULT_HIDDEN_ROWS,
@@ -95,6 +102,7 @@
       const suddenRows = clampInt(parsed.suddenRows, 0, MAX_COVER_ROWS, DEFAULT_SUDDEN_ROWS);
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
+        mode: enumOr(parsed.mode, MODE_IDS, DEFAULT_MODE),
         scrollRows: clampInt(parsed.scrollRows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS),
         suddenRows,
         hiddenRows: clampInt(parsed.hiddenRows, 0, MAX_COVER_ROWS - suddenRows, DEFAULT_HIDDEN_ROWS),
@@ -235,18 +243,25 @@
       }
     }
 
-    // Density <= 1.25（16分 Light 288種類 + 8分 Light 84種類 = 計372種類）
-    return allPatterns.filter(p => p.density <= LIGHT_MAX_DENSITY);
+    // 全候補を保持し、難易度・種類の制限はモードごとに適用する。
+    return allPatterns;
   }
 
-  const LIGHT_POOL = buildPatternPool();
+  const PATTERN_POOL = buildPatternPool();
+  const MODE_POOLS = {
+    'practice-8-beat': PATTERN_POOL.filter(p => p.kind === '8th'),
+    'super-light': PATTERN_POOL.filter(p => p.density >= 1 && p.density <= 1.125),
+    light: PATTERN_POOL.filter(p => p.density >= 1.125 && p.density <= 1.25),
+  };
 
   function calcTotalBeats(bpm) {
     const rawBeats = bpm * TARGET_MINUTES;
     return Math.max(4, Math.round(rawBeats / 4) * 4);
   }
 
-  function generateChart(bpm, seed) {
+  function generateChart(bpm, seed, mode = DEFAULT_MODE) {
+    if (!MODE_IDS.includes(mode)) mode = DEFAULT_MODE;
+    const pool = MODE_POOLS[mode];
     const rng = mulberry32(seed);
     const totalBeats = calcTotalBeats(bpm);
     const beatMs = 60000 / bpm;
@@ -266,11 +281,11 @@
         windowSum += recentDeltas[i];
       }
 
-      let candidates = LIGHT_POOL.filter(
+      let candidates = pool.filter(
         p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
       );
       if (candidates.length === 0) {
-        candidates = LIGHT_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
+        candidates = pool.filter(p => (prevLastMask & p.steps[0]) === 0);
       }
 
       const chosen = candidates[Math.floor(rng() * candidates.length)];
@@ -302,6 +317,7 @@
     return {
       bpm,
       seed,
+      mode,
       totalBeats,
       totalSteps,
       stepMs,
@@ -397,6 +413,7 @@
     bpmInput: document.getElementById('bpm-input'),
     bpmRange: document.getElementById('bpm-range'),
     bpmMeta: document.getElementById('bpm-meta'),
+    chartMode: document.getElementById('chart-mode'),
     speedDown: document.getElementById('speed-down'),
     speedUp: document.getElementById('speed-up'),
     speedLevels: document.getElementById('speed-levels'),
@@ -499,6 +516,12 @@
       btn.addEventListener('click', () => applyColor(preset.hex));
       els.colorSwatches.appendChild(btn);
     }
+  }
+
+  function syncModeUI(mode) {
+    settings.mode = enumOr(mode, MODE_IDS, DEFAULT_MODE);
+    els.chartMode.value = settings.mode;
+    saveSettings();
   }
 
   function syncBpmUI(bpm) {
@@ -605,6 +628,7 @@
   }
 
   // 設定イベント接続
+  els.chartMode.addEventListener('change', () => syncModeUI(els.chartMode.value));
   for (const key of ['judgeSide', 'judgePosition', 'goodDisplay', 'badDisplay']) {
     els[key].addEventListener('change', () => {
       settings[key] = els[key].value;
@@ -667,7 +691,7 @@
 
     const useSeed = seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
     lastSeed = useSeed;
-    const chart = generateChart(settings.bpm, useSeed);
+    const chart = generateChart(settings.bpm, useSeed, settings.mode);
     const renderTimeline = buildRenderTimeline(chart, settings.scrollRows);
 
     const prepStartSec = sound.now + 0.12;
@@ -885,7 +909,7 @@
     const avgDiff = hitCount > 0 ? (diffSumMs / hitCount).toFixed(1) : '0.0';
     const avgSign = Number(avgDiff) > 0 ? '+' : '';
 
-    els.resultMeta.textContent = `BPM ${chart.bpm} / ${chart.totalBeats}拍 / ${chart.totalNoteCount}ノーツ`;
+    els.resultMeta.textContent = `${MODE_LABELS[chart.mode]} / BPM ${chart.bpm} / ${chart.totalBeats}拍 / ${chart.totalNoteCount}ノーツ`;
     els.resAccuracy.textContent = `${accuracy}%`;
     els.resMaxCombo.textContent = String(maxCombo);
     els.resGood.textContent = String(counts.good);
@@ -992,6 +1016,7 @@
   els.backSetupBtn.addEventListener('click', () => showView('setup'));
 
   // 初期描画
+  syncModeUI(settings.mode);
   renderSwatches();
   applyColor(settings.colorHex);
   syncBpmUI(settings.bpm);
