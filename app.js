@@ -256,7 +256,7 @@
   const MODE_DENSITY_WEIGHTS = {
     'super-light': [1, 1],
     light: [3, 2, 1],
-    middle: [2, 2, 1, 1],
+    middle: [1, 2, 2, 1],
   };
   const DENSITY_POOLS = Array.from({ length: 5 }, (_, i) =>
     PATTERN_POOL.filter(p => p.density === 1 + i / 4)

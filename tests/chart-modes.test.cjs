@@ -26,7 +26,7 @@ test('density groups cover all patterns and practice remains eighth-only',()=>{
   for(let i=0;i<5;i++) assert.deepEqual(DENSITY_POOLS[i],PATTERN_POOL.filter(p=>p.density===1+i/4));
   assert.deepEqual(MODE_DENSITY_WEIGHTS['super-light'],[1,1]);
   assert.deepEqual(MODE_DENSITY_WEIGHTS.light,[3,2,1]);
-  assert.deepEqual(MODE_DENSITY_WEIGHTS.middle,[2,2,1,1]);
+  assert.deepEqual(MODE_DENSITY_WEIGHTS.middle,[1,2,2,1]);
 });
 test('index is exact and mirror symmetric; legal continuation always exists',()=>{
   const mirror=m=>((m&1)<<3)|((m&2)<<1)|((m&4)>>1)|((m&8)>>3);
@@ -44,7 +44,7 @@ test('index is exact and mirror symmetric; legal continuation always exists',()=
 test('largest remainder quotas match the beat count and requested mean for all BPMs',()=>{
   assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS['super-light']),[180,180]);
   assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS.light),[180,120,60]);
-  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS.middle),[120,120,60,60]);
+  assert.deepEqual(densityTargets(360,MODE_DENSITY_WEIGHTS.middle),[60,120,120,60]);
   for(let bpm=60;bpm<=240;bpm++){
     const beats=Math.round(bpm*2/4)*4;
     for(const [mode,w] of Object.entries(MODE_DENSITY_WEIGHTS)){
@@ -52,7 +52,7 @@ test('largest remainder quotas match the beat count and requested mean for all B
       assert.equal(targets.reduce((a,b)=>a+b,0),beats);
       const mean=targets.reduce((s,n,i)=>s+n*(1+i/4),0)/beats;
       if(mode==='super-light') assert.equal(mean,1.125);
-      else assert.ok(Math.abs(mean-(mode==='middle'?31/24:7/6))<=0.5/beats);
+      else assert.ok(Math.abs(mean-(mode==='middle'?11/8:7/6))<=0.5/beats);
     }
   }
 });
@@ -100,7 +100,7 @@ test('generated charts obey mode, adjacent-note and rolling balance rules and de
         const targets=densityTargets(c.totalBeats,MODE_DENSITY_WEIGHTS[mode]);
         assert.deepEqual(actual,[...targets,...Array(5-targets.length).fill(0)]);
         if(mode==='super-light') assert.equal(density,1.125);
-        else assert.ok(Math.abs(density-(mode==='middle'?31/24:7/6))<=0.5/c.totalBeats);
+        else assert.ok(Math.abs(density-(mode==='middle'?11/8:7/6))<=0.5/c.totalBeats);
       }
     }
   }
