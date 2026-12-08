@@ -62,7 +62,7 @@ test('speed UI updates selection, arrows, saved setting, and BPM-dependent looka
   const code=section('  function syncBpmUI(','  function syncOffsetUI(');
   const settings={bpm:240,scrollRows:4,suddenRows:0,hiddenRows:0};
   const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(k,v){this[k]=v}},setAttribute(k,v){this[k]=v}}));
-  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{}};
+  const els={bpmInput:{},bpmRange:{style:{setProperty(){}}},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{}};
   let saved;
   const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS',code+'\nreturn {syncSpeedUI,syncBpmUI};')(settings,els,(v,min,max,f)=>Number.isNaN(parseInt(v,10))?f:Math.max(min,Math.min(max,parseInt(v,10))),bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4);
   api.syncSpeedUI(2);
@@ -89,25 +89,33 @@ test('single lookahead value updates for BPM, speed, and sudden cover',()=>{
   const code=section('  function syncBpmUI(','  function syncOffsetUI(');
   const settings={bpm:240,scrollRows:4,suddenRows:0,hiddenRows:0};
   const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(){}},setAttribute(){}}));
-  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{},suddenRange:{setAttribute(k,v){this[k]=v}},suddenValue:{},hiddenRange:{setAttribute(k,v){this[k]=v}},hiddenValue:{}};
+  const range=()=>({style:{setProperty(k,v){this[k]=v}},setAttribute(k,v){this[k]=v}});
+  const els={bpmInput:{},bpmRange:range(),bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{},suddenRange:range(),suddenValue:{},hiddenRange:range(),hiddenValue:{}};
   let saved;
   const clampInt=(v,min,max,f)=>Number.isNaN(parseInt(v,10))?f:Math.max(min,Math.min(max,parseInt(v,10)));
   const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS','MAX_COVER_ROWS','DEFAULT_SUDDEN_ROWS','DEFAULT_HIDDEN_ROWS',code+'\nreturn {syncBpmUI,syncSpeedUI,syncSuddenUI,syncHiddenUI};')(settings,els,clampInt,bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4,18,0,0);
   api.syncBpmUI(240);
   assert.equal(els.lookaheadValue.textContent,'359ms');
   assert.equal(els.bpmMeta.textContent,'480拍（約 2:00）');
+  assert.equal(els.bpmRange.style['--range-progress'],'1');
   api.syncSpeedUI(2);
   assert.equal(els.lookaheadValue.textContent,'719ms');
   api.syncSuddenUI(6);
   assert.equal(els.lookaheadValue.textContent,'531ms');
   assert.equal(els.suddenValue.textContent,'6行');
   assert.equal(els.suddenRange['aria-valuetext'],'6行');
+  assert.equal(els.suddenRange.style['--range-progress'],String(6/18));
+  assert.equal(els.hiddenRange.style['--range-progress'],'0');
   assert.equal(saved.suddenRows,6);
   api.syncBpmUI(120);
   assert.equal(els.lookaheadValue.textContent,'1063ms');
+  assert.equal(els.bpmRange.style['--range-progress'],String(1/3));
   api.syncSuddenUI(999);
   assert.equal(saved.suddenRows,18);
   assert.equal(els.lookaheadValue.textContent,'313ms');
+  assert.equal(els.suddenRange.style['--range-progress'],'1');
+  assert.equal(els.hiddenRange.max,0);
+  assert.equal(els.hiddenRange.style['--range-progress'],'0');
   api.syncSuddenUI(-1);
   assert.equal(saved.suddenRows,0);
   assert.equal(els.lookaheadValue.textContent,'1438ms');
@@ -120,10 +128,14 @@ test('single lookahead value updates for BPM, speed, and sudden cover',()=>{
   assert.equal(saved.suddenRows,12);
   assert.equal(els.lookaheadValue.textContent,'313ms');
   assert.equal(els.hiddenRange.max,6);
+  assert.equal(els.hiddenRange.style['--range-progress'],'1');
+  assert.equal(els.suddenRange.style['--range-progress'],'1');
   api.syncHiddenUI(999);
   assert.equal(saved.hiddenRows,6);
   api.syncHiddenUI(0);
   assert.equal(els.suddenRange.max,18);
+  assert.equal(els.suddenRange.style['--range-progress'],String(12/18));
+  assert.equal(els.hiddenRange.style['--range-progress'],'0');
   assert.equal(els.lookaheadValue.textContent,'688ms');
 });
 test('covered cells receive no frame updates; visible grid and judge row stay identical',()=>{
@@ -193,5 +205,15 @@ test('raised judge row preserves exact current step, spacing, and masked rows',(
     for(let row=0;row<24;row++) for(const cell of gridCells[row]){
       assert.equal(cell.className,row===23?'cell judge-row':'cell');
     }
+  }
+});
+
+test('range fill clamps endpoints and handles a zero-width range',()=>{
+  const code=section('  function syncRangeFill(','  // 最上可視行');
+  const sync=new Function(code+'\nreturn syncRangeFill;')();
+  const range={style:{setProperty(k,v){this[k]=v}}};
+  for(const [v,min,max,expected] of [[60,60,240,0],[160,60,240,100/180],[240,60,240,1],[-1,0,18,0],[99,0,18,1],[0,0,0,0]]){
+    sync(range,v,min,max);
+    assert.equal(range.style['--range-progress'],String(expected));
   }
 });

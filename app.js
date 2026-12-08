@@ -505,6 +505,7 @@
     settings.bpm = clampInt(bpm, 60, 240, 180);
     els.bpmInput.value = settings.bpm;
     els.bpmRange.value = settings.bpm;
+    syncRangeFill(els.bpmRange, settings.bpm, 60, 240);
     const totalBeats = calcTotalBeats(settings.bpm);
     const durationSec = Math.round((totalBeats * 60) / settings.bpm);
     const min = Math.floor(durationSec / 60);
@@ -544,11 +545,18 @@
     ]) {
       range.max = MAX_COVER_ROWS - settings[other];
       range.value = settings[key];
+      syncRangeFill(range, settings[key], 0, MAX_COVER_ROWS - settings[other]);
       range.setAttribute('aria-valuetext', `${settings[key]}行`);
       value.textContent = `${settings[key]}行`;
     }
     syncLookaheadUI();
     saveSettings();
+  }
+
+  // スライダーの塗り分け位置。上下カバーの最大値が0の場合もNaNを避ける。
+  function syncRangeFill(range, value, min, max) {
+    const progress = max > min ? Math.max(0, Math.min(1, (value - min) / (max - min))) : 0;
+    range.style.setProperty('--range-progress', String(progress));
   }
 
   // 最上可視行から判定ラインまでの移動時間（表示オフセットとは独立）。
