@@ -149,10 +149,60 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* ネイティブの配色に依存せず、未選択部分は常に薄い灰色にする。 */
 input[type="range"] {
+  --range-thumb-size: 24px;
+  --range-track-height: 10px;
+  --range-progress: 0;
+  --range-stop: calc(var(--range-thumb-size) / 2 + (100% - var(--range-thumb-size)) * var(--range-progress));
+  --range-track: linear-gradient(to right, var(--base-color) 0 var(--range-stop), #e9e9e9 var(--range-stop) 100%);
+  appearance: none;
+  -webkit-appearance: none;
   width: 100%;
-  accent-color: var(--base-color);
+  height: 28px;
+  margin: 0;
+  background: transparent;
   cursor: pointer;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--range-track-height);
+  border-radius: 999px;
+  background: var(--range-track);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.22);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  margin-top: calc((var(--range-track-height) - var(--range-thumb-size)) / 2);
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 50%;
+  background: var(--base-color);
+}
+
+input[type="range"]::-moz-range-track {
+  height: var(--range-track-height);
+  border-radius: 999px;
+  background: var(--range-track);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.22);
+}
+
+input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--range-thumb-size);
+  height: var(--range-thumb-size);
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 50%;
+  background: var(--base-color);
+}
+
+input[type="range"]:focus-visible {
+  outline: 2px solid #64748b;
+  outline-offset: 2px;
 }
 
 .chip-btn,
