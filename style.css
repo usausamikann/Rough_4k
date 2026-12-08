@@ -650,19 +650,19 @@ input[type="range"] {
   top: 10px;
   inset-inline: 12px;
   height: calc(var(--sudden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
-  background: #000000;
+  background: var(--base-color);
   pointer-events: none;
   z-index: 1;
 }
 
-/* ヒドプラ：移動した判定ラインより下の行だけを黒く覆う。 */
+/* ヒドプラ：移動した判定ラインより下の行だけをノーツカラーで覆う。 */
 .grid::before {
   content: "";
   position: absolute;
   bottom: 10px;
   inset-inline: 12px;
   height: calc(var(--hidden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
-  background: #000000;
+  background: var(--base-color);
   pointer-events: none;
   z-index: 1;
 }
