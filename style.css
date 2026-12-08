@@ -650,7 +650,7 @@ input[type="range"] {
   top: 10px;
   inset-inline: 12px;
   height: calc(var(--sudden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
-  background: var(--base-color);
+  background: color-mix(in srgb, var(--base-color) 42%, #ffffff);
   pointer-events: none;
   z-index: 1;
 }
@@ -662,7 +662,7 @@ input[type="range"] {
   bottom: 10px;
   inset-inline: 12px;
   height: calc(var(--hidden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
-  background: var(--base-color);
+  background: color-mix(in srgb, var(--base-color) 42%, #ffffff);
   pointer-events: none;
   z-index: 1;
 }
