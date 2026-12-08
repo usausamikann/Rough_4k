@@ -2,14 +2,15 @@
   'use strict';
 
   // ===== 基本定数 =====
-  const GRID_ROWS = 24;            // 縦24行（最下段=0ステップ先 〜 最上段=23ステップ先）
+  const GRID_ROWS = 24;            // 縦24行（判定ライン位置はヒドプラで変更可能）
   const SUBDIV_PER_16TH = 4;       // 16分音符1つ＝64分4ステップ
   const STEPS_PER_BEAT = 4 * SUBDIV_PER_16TH; // 1拍＝16ステップ（64分間隔）
   const DEFAULT_SCROLL_ROWS = 4;  // 16分音符あたりの描画行数（従来と同じ）
   const MIN_SCROLL_ROWS = 1;
   const MAX_SCROLL_ROWS = 6;
   const DEFAULT_SUDDEN_ROWS = 0;
-  const MAX_SUDDEN_ROWS = 18;  // 判定ラインを含む下6行は常に表示する
+  const DEFAULT_HIDDEN_ROWS = 0;
+  const MAX_COVER_ROWS = 18;  // サドプラ＋ヒドプラで最大18行。可視範囲は最低6行
   const LANE_COUNT = 4;            // 固定4鍵
   const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
   const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
@@ -77,6 +78,7 @@
       bpm: 180,
       scrollRows: DEFAULT_SCROLL_ROWS,
       suddenRows: DEFAULT_SUDDEN_ROWS,
+      hiddenRows: DEFAULT_HIDDEN_ROWS,
       colorHex: DEFAULT_COLOR,
       offsetA: 0,
       offsetB: 0,
@@ -90,10 +92,12 @@
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
+      const suddenRows = clampInt(parsed.suddenRows, 0, MAX_COVER_ROWS, DEFAULT_SUDDEN_ROWS);
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
         scrollRows: clampInt(parsed.scrollRows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS),
-        suddenRows: clampInt(parsed.suddenRows, 0, MAX_SUDDEN_ROWS, DEFAULT_SUDDEN_ROWS),
+        suddenRows,
+        hiddenRows: clampInt(parsed.hiddenRows, 0, MAX_COVER_ROWS - suddenRows, DEFAULT_HIDDEN_ROWS),
         colorHex: findColorPreset(parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
@@ -398,6 +402,8 @@
     speedLevels: document.getElementById('speed-levels'),
     suddenRange: document.getElementById('sudden-range'),
     suddenValue: document.getElementById('sudden-value'),
+    hiddenRange: document.getElementById('hidden-range'),
+    hiddenValue: document.getElementById('hidden-value'),
     lookaheadValue: document.getElementById('lookahead-value'),
     colorName: document.getElementById('color-name'),
     colorSwatches: document.getElementById('color-swatches'),
@@ -522,17 +528,32 @@
   }
 
   function syncSuddenUI(rows) {
-    settings.suddenRows = clampInt(rows, 0, MAX_SUDDEN_ROWS, DEFAULT_SUDDEN_ROWS);
-    els.suddenRange.value = settings.suddenRows;
-    els.suddenRange.setAttribute('aria-valuetext', `${settings.suddenRows}行`);
-    els.suddenValue.textContent = `${settings.suddenRows}行`;
+    settings.suddenRows = clampInt(rows, 0, MAX_COVER_ROWS - settings.hiddenRows, DEFAULT_SUDDEN_ROWS);
+    syncCoverUI();
+  }
+
+  function syncHiddenUI(rows) {
+    settings.hiddenRows = clampInt(rows, 0, MAX_COVER_ROWS - settings.suddenRows, DEFAULT_HIDDEN_ROWS);
+    syncCoverUI();
+  }
+
+  function syncCoverUI() {
+    for (const [key, other, range, value] of [
+      ['suddenRows', 'hiddenRows', els.suddenRange, els.suddenValue],
+      ['hiddenRows', 'suddenRows', els.hiddenRange, els.hiddenValue],
+    ]) {
+      range.max = MAX_COVER_ROWS - settings[other];
+      range.value = settings[key];
+      range.setAttribute('aria-valuetext', `${settings[key]}行`);
+      value.textContent = `${settings[key]}行`;
+    }
     syncLookaheadUI();
     saveSettings();
   }
 
   // 最上可視行から判定ラインまでの移動時間（表示オフセットとは独立）。
   function syncLookaheadUI() {
-    const visibleDistance = GRID_ROWS - 1 - settings.suddenRows;
+    const visibleDistance = GRID_ROWS - 1 - settings.suddenRows - settings.hiddenRows;
     const stepMs = 60000 / settings.bpm / 4 / settings.scrollRows;
     els.lookaheadValue.textContent = `${Math.round(visibleDistance * stepMs)}ms`;
   }
@@ -589,8 +610,8 @@
     btn.addEventListener('click', () => syncSpeedUI(btn.dataset.speed));
   }
 
-  els.suddenRange.max = MAX_SUDDEN_ROWS;
   els.suddenRange.addEventListener('input', () => syncSuddenUI(els.suddenRange.value));
+  els.hiddenRange.addEventListener('input', () => syncHiddenUI(els.hiddenRange.value));
 
   els.bpmInput.addEventListener('change', () => syncBpmUI(els.bpmInput.value));
   els.bpmRange.addEventListener('input', () => syncBpmUI(els.bpmRange.value));
@@ -648,6 +669,8 @@
       chart,
       renderTimeline,
       suddenRows: settings.suddenRows,
+      hiddenRows: settings.hiddenRows,
+      judgeRow: GRID_ROWS - 1 - settings.hiddenRows,
       prepStartSec,
       songStartSec,
       nextScheduleBeat: -PREP_BEATS,
@@ -670,6 +693,7 @@
     setHudCount('READY');
     clearGridVisual();
     els.grid.style.setProperty('--sudden-rows', String(session.suddenRows));
+    els.grid.style.setProperty('--hidden-rows', String(session.hiddenRows));
     renderKeybinds();
     showView('play');
 
@@ -711,7 +735,7 @@
   function clearGridVisual() {
     renderedMasks.fill(0);
     for (let row = 0; row < GRID_ROWS; row++) {
-      const baseCls = row === GRID_ROWS - 1 ? 'cell judge-row' : 'cell';
+      const baseCls = row === session.judgeRow ? 'cell judge-row' : 'cell';
       for (let lane = 0; lane < LANE_COUNT; lane++) {
         gridCells[row][lane].className = baseCls;
       }
@@ -721,15 +745,15 @@
   // 差分更新：前のステップから点灯が変わったマスだけクラスを書きかえる
   function renderGridAtStep(currentStep) {
     const { steps } = session.renderTimeline;
-    // 黒いカバーの下は点灯更新しない。座標とタイミングは従来通り。
-    for (let row = session.suddenRows; row < GRID_ROWS; row++) {
-      const stepIdx = currentStep + (GRID_ROWS - 1 - row);
+    // 上下の黒いカバー内は点灯更新しない。判定ラインを描画時刻の原点とする。
+    for (let row = session.suddenRows; row <= session.judgeRow; row++) {
+      const stepIdx = currentStep + (session.judgeRow - row);
       const nextMask = stepIdx >= 0 && stepIdx < steps.length ? steps[stepIdx] : 0;
       const prevMask = renderedMasks[row];
       if (nextMask === prevMask) continue;
 
       const changed = nextMask ^ prevMask;
-      const isJudgeRow = row === GRID_ROWS - 1;
+      const isJudgeRow = row === session.judgeRow;
       const baseCls = isJudgeRow ? 'cell judge-row' : 'cell';
       const litCls = isJudgeRow ? 'cell judge-row lit-judge' : 'cell lit-upper';
 
@@ -964,7 +988,7 @@
   applyColor(settings.colorHex);
   syncBpmUI(settings.bpm);
   syncSpeedUI(settings.scrollRows);
-  syncSuddenUI(settings.suddenRows);
+  syncCoverUI();
   syncOffsetUI();
   syncJudgeUI();
   renderKeybinds();

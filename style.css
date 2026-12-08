@@ -655,6 +655,18 @@ input[type="range"] {
   z-index: 1;
 }
 
+/* ヒドプラ：移動した判定ラインより下の行だけを黒く覆う。 */
+.grid::before {
+  content: "";
+  position: absolute;
+  bottom: 10px;
+  inset-inline: 12px;
+  height: calc(var(--hidden-rows, 0) * (var(--cell-h) + var(--cell-gap-y)));
+  background: #000000;
+  pointer-events: none;
+  z-index: 1;
+}
+
 /* 未点灯：白の半透明ガラスバー */
 .cell {
   width: var(--cell-w);

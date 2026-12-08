@@ -60,7 +60,7 @@ test('old saved settings default to level 4; new values and bounds load',()=>{
 });
 test('speed UI updates selection, arrows, saved setting, and BPM-dependent lookahead',()=>{
   const code=section('  function syncBpmUI(','  function syncOffsetUI(');
-  const settings={bpm:240,scrollRows:4,suddenRows:0};
+  const settings={bpm:240,scrollRows:4,suddenRows:0,hiddenRows:0};
   const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(k,v){this[k]=v}},setAttribute(k,v){this[k]=v}}));
   const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{}};
   let saved;
@@ -87,12 +87,12 @@ test('sudden settings migrate, persist, and clamp to 0–18 rows',()=>{
 });
 test('single lookahead value updates for BPM, speed, and sudden cover',()=>{
   const code=section('  function syncBpmUI(','  function syncOffsetUI(');
-  const settings={bpm:240,scrollRows:4,suddenRows:0};
+  const settings={bpm:240,scrollRows:4,suddenRows:0,hiddenRows:0};
   const children=Array.from({length:6},(_,i)=>({dataset:{speed:String(i+1)},classList:{toggle(){}},setAttribute(){}}));
-  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{},suddenRange:{setAttribute(k,v){this[k]=v}},suddenValue:{}};
+  const els={bpmInput:{},bpmRange:{},bpmMeta:{},lookaheadValue:{},speedLevels:{children},speedDown:{},speedUp:{},suddenRange:{setAttribute(k,v){this[k]=v}},suddenValue:{},hiddenRange:{setAttribute(k,v){this[k]=v}},hiddenValue:{}};
   let saved;
   const clampInt=(v,min,max,f)=>Number.isNaN(parseInt(v,10))?f:Math.max(min,Math.min(max,parseInt(v,10)));
-  const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS','MAX_SUDDEN_ROWS','DEFAULT_SUDDEN_ROWS',code+'\nreturn {syncBpmUI,syncSpeedUI,syncSuddenUI};')(settings,els,clampInt,bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4,18,0);
+  const api=new Function('settings','els','clampInt','calcTotalBeats','saveSettings','GRID_ROWS','MIN_SCROLL_ROWS','MAX_SCROLL_ROWS','DEFAULT_SCROLL_ROWS','MAX_COVER_ROWS','DEFAULT_SUDDEN_ROWS','DEFAULT_HIDDEN_ROWS',code+'\nreturn {syncBpmUI,syncSpeedUI,syncSuddenUI,syncHiddenUI};')(settings,els,clampInt,bpm=>2*bpm,()=>{saved={...settings}},24,1,6,4,18,0,0);
   api.syncBpmUI(240);
   assert.equal(els.lookaheadValue.textContent,'359ms');
   assert.equal(els.bpmMeta.textContent,'480拍（約 2:00）');
@@ -111,11 +111,25 @@ test('single lookahead value updates for BPM, speed, and sudden cover',()=>{
   api.syncSuddenUI(-1);
   assert.equal(saved.suddenRows,0);
   assert.equal(els.lookaheadValue.textContent,'1438ms');
+  api.syncHiddenUI(6);
+  assert.equal(els.lookaheadValue.textContent,'1063ms');
+  assert.equal(saved.hiddenRows,6);
+  assert.equal(els.hiddenValue.textContent,'6行');
+  assert.equal(els.suddenRange.max,12);
+  api.syncSuddenUI(999);
+  assert.equal(saved.suddenRows,12);
+  assert.equal(els.lookaheadValue.textContent,'313ms');
+  assert.equal(els.hiddenRange.max,6);
+  api.syncHiddenUI(999);
+  assert.equal(saved.hiddenRows,6);
+  api.syncHiddenUI(0);
+  assert.equal(els.suddenRange.max,18);
+  assert.equal(els.lookaheadValue.textContent,'688ms');
 });
 test('covered cells receive no frame updates; visible grid and judge row stay identical',()=>{
   const code=section('  function clearGridVisual(','  function setHudCount(');
   function make(h){
-    const session={suddenRows:h,renderTimeline:{steps:Uint8Array.from({length:64},(_,i)=>i%4===0?1<<((i/4)%4):0)}};
+    const session={suddenRows:h,hiddenRows:0,judgeRow:23,renderTimeline:{steps:Uint8Array.from({length:64},(_,i)=>i%4===0?1<<((i/4)%4):0)}};
     const gridCells=Array.from({length:24},()=>Array.from({length:4},()=>({className:''})));
     const renderedMasks=new Uint8Array(24);
     const api=new Function('session','gridCells','renderedMasks','GRID_ROWS','LANE_COUNT',code+'\nreturn {clearGridVisual,renderGridAtStep};')(session,gridCells,renderedMasks,24,4);
@@ -136,6 +150,48 @@ test('covered cells receive no frame updates; visible grid and judge row stay id
           assert.deepEqual(covered.gridCells[row],full.gridCells[row]);
         }
       }
+    }
+  }
+});
+
+test('hidden setting migrates and combined covers keep six rows visible',()=>{
+  const code=section('  const GRID_ROWS','  function formatKeyCode');
+  for(const [sudden,hidden,s,h] of [[undefined,undefined,0,0],[6,undefined,6,0],[6,4,6,4],[6,18,6,12],[18,9,18,0],[0,99,0,18],[5,-1,5,0],[3,'bad',3,0]]){
+    const store={getItem:()=>JSON.stringify({suddenRows:sudden,hiddenRows:hidden})};
+    const settings=new Function('localStorage',code+'\nreturn settings;')(store);
+    assert.equal(settings.suddenRows,s);
+    assert.equal(settings.hiddenRows,h);
+    assert.ok(24-s-h>=6);
+  }
+});
+test('raised judge row preserves exact current step, spacing, and masked rows',()=>{
+  const code=section('  function clearGridVisual(','  function setHudCount(');
+  const steps=Uint8Array.from({length:72},(_,i)=>i%4===0?1<<((i/4)%4):0);
+  for(let sudden=0;sudden<=18;sudden++) for(let hidden=0;hidden<=18-sudden;hidden++){
+    const judgeRow=23-hidden;
+    const session={suddenRows:sudden,hiddenRows:hidden,judgeRow,renderTimeline:{steps}};
+    const gridCells=Array.from({length:24},()=>Array.from({length:4},()=>({className:''})));
+    const renderedMasks=new Uint8Array(24);
+    const api=new Function('session','gridCells','renderedMasks','GRID_ROWS','LANE_COUNT',code+'\nreturn {clearGridVisual,renderGridAtStep};')(session,gridCells,renderedMasks,24,4);
+    api.clearGridVisual();
+    for(const currentStep of [-23,-1,0,1,4,8,68,71,72]){
+      api.renderGridAtStep(currentStep);
+      for(let row=0;row<24;row++){
+        const i=currentStep+judgeRow-row;
+        const mask=row>=sudden&&row<=judgeRow&&i>=0&&i<steps.length?steps[i]:0;
+        assert.equal(renderedMasks[row],mask);
+        for(let lane=0;lane<4;lane++){
+          const lit=!!(mask&(1<<lane));
+          const expected=row===judgeRow?(lit?'cell judge-row lit-judge':'cell judge-row'):(lit?'cell lit-upper':'cell');
+          assert.equal(gridCells[row][lane].className,expected);
+        }
+      }
+    }
+    // Restart with no cover and confirm the old judge line is reset.
+    session.suddenRows=0; session.hiddenRows=0; session.judgeRow=23;
+    api.clearGridVisual();
+    for(let row=0;row<24;row++) for(const cell of gridCells[row]){
+      assert.equal(cell.className,row===23?'cell judge-row':'cell');
     }
   }
 });
