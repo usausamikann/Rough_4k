@@ -15,7 +15,14 @@
   const PREP_BEATS = 8;            // 準備拍8拍（4拍カウント＋4拍無音）
   const COUNT_BEATS = 4;           // カウント音を鳴らす拍数
   const TARGET_MINUTES = 2;        // 譜面の目標長さ（約2分）
-  const LIGHT_MAX_DENSITY = 1.25;  // Lightの上限密度（下限なし）
+  const DEFAULT_MODE = 'light';
+  const MODE_LABELS = {
+    'practice-8-beat': 'Practice 8 Beat',
+    'super-light': 'Super Light',
+    light: 'Light',
+    middle: 'Middle',
+  };
+  const MODE_IDS = Object.keys(MODE_LABELS);
   const BALANCE_WINDOW = 8;        // 左右負荷を見る直近拍数
   const MAX_BALANCE = 8;           // 左右負荷の許容差
 
@@ -76,6 +83,7 @@
   function loadSettings() {
     const fallback = {
       bpm: 180,
+      mode: DEFAULT_MODE,
       scrollRows: DEFAULT_SCROLL_ROWS,
       suddenRows: DEFAULT_SUDDEN_ROWS,
       hiddenRows: DEFAULT_HIDDEN_ROWS,
@@ -95,6 +103,7 @@
       const suddenRows = clampInt(parsed.suddenRows, 0, MAX_COVER_ROWS, DEFAULT_SUDDEN_ROWS);
       return {
         bpm: clampInt(parsed.bpm, 60, 240, fallback.bpm),
+        mode: enumOr(parsed.mode, MODE_IDS, DEFAULT_MODE),
         scrollRows: clampInt(parsed.scrollRows, MIN_SCROLL_ROWS, MAX_SCROLL_ROWS, DEFAULT_SCROLL_ROWS),
         suddenRows,
         hiddenRows: clampInt(parsed.hiddenRows, 0, MAX_COVER_ROWS - suddenRows, DEFAULT_HIDDEN_ROWS),
@@ -235,20 +244,87 @@
       }
     }
 
-    // Density <= 1.25（16分 Light 288種類 + 8分 Light 84種類 = 計372種類）
-    return allPatterns.filter(p => p.density <= LIGHT_MAX_DENSITY);
+    // 全候補を保持し、難易度・種類の制限はモードごとに適用する。
+    return allPatterns;
   }
 
-  const LIGHT_POOL = buildPatternPool();
+  const PATTERN_POOL = buildPatternPool();
+  const PRACTICE_POOL = PATTERN_POOL.filter(p => p.kind === '8th');
+
+  // Density 1, 1.25, 1.5, 1.75, 2 の順。譜面全体の相対出現比率。
+  // 配列長が密度上限を決める。範囲外の階級はフォールバックでも使用しない。
+  const MODE_DENSITY_WEIGHTS = {
+    'super-light': [1, 1],
+    light: [3, 2, 1],
+    middle: [1, 2, 2, 1],
+  };
+  const DENSITY_POOLS = Array.from({ length: 5 }, (_, i) =>
+    PATTERN_POOL.filter(p => p.density === 1 + i / 4)
+  );
+  // H[直前マスク][密度階級]。パターン実体は複製せず参照のみを保持する。
+  const DENSITY_INDEX = Array.from({ length: 16 }, (_, prev) =>
+    DENSITY_POOLS.map(pool => pool.filter(p => (prev & p.steps[0]) === 0))
+  );
+
+  // 最大剰余法で拍数に合わせた整数の目標出現数を作る。
+  function densityTargets(totalBeats, weights) {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    const exact = weights.map(w => totalBeats * w / sum);
+    const targets = exact.map(Math.floor);
+    const order = exact.map((v, i) => i).sort((a, b) =>
+      (exact[b] - targets[b]) - (exact[a] - targets[a]) || a - b
+    );
+    const left = totalBeats - targets.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < left; i++) targets[order[i]]++;
+    return targets;
+  }
+
+  function chooseDensityPattern(prevLastMask, windowSum, remaining, rng) {
+    const legal = DENSITY_INDEX[prevLastMask].slice(0, remaining.length).map(pool =>
+      pool.filter(p => Math.abs(windowSum + p.delta) <= MAX_BALANCE)
+    );
+    const weights = remaining.map((n, i) => legal[i].length ? Math.max(0, n) : 0);
+    let total = weights.reduce((a, b) => a + b, 0);
+    if (total === 0) {
+      // 残数のある階級がすべて使用不能なら、モード内の最も近い密度の合法階級へ。
+      // 結合条件と左右制約は緩めない。達成済み階級も候補になる。
+      let distance = Infinity;
+      for (let i = 0; i < legal.length; i++) {
+        if (!legal[i].length) continue;
+        for (let j = 0; j < remaining.length; j++) {
+          if (remaining[j] > 0) distance = Math.min(distance, Math.abs(i - j));
+        }
+      }
+      for (let i = 0; i < legal.length; i++) {
+        if (legal[i].length && remaining.some((n, j) => n > 0 && Math.abs(i - j) === distance)) {
+          weights[i] = 1;
+          total++;
+        }
+      }
+    }
+    if (total === 0) throw new Error('No legal density pattern');
+
+    let draw = rng() * total;
+    let tier = 0;
+    while (tier < weights.length - 1 && draw >= weights[tier]) {
+      draw -= weights[tier++];
+    }
+    const candidates = legal[tier];
+    remaining[tier]--;
+    return candidates[Math.floor(rng() * candidates.length)];
+  }
 
   function calcTotalBeats(bpm) {
     const rawBeats = bpm * TARGET_MINUTES;
     return Math.max(4, Math.round(rawBeats / 4) * 4);
   }
 
-  function generateChart(bpm, seed) {
+  function generateChart(bpm, seed, mode = DEFAULT_MODE) {
+    if (!MODE_IDS.includes(mode)) mode = DEFAULT_MODE;
     const rng = mulberry32(seed);
     const totalBeats = calcTotalBeats(bpm);
+    const remaining = mode === 'practice-8-beat'
+      ? null : densityTargets(totalBeats, MODE_DENSITY_WEIGHTS[mode]);
     const beatMs = 60000 / bpm;
     const stepMs = beatMs / STEPS_PER_BEAT; // 64分間隔 (ms)
     const totalSteps = totalBeats * STEPS_PER_BEAT;
@@ -266,14 +342,19 @@
         windowSum += recentDeltas[i];
       }
 
-      let candidates = LIGHT_POOL.filter(
-        p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
-      );
-      if (candidates.length === 0) {
-        candidates = LIGHT_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
+      let chosen;
+      if (remaining) {
+        chosen = chooseDensityPattern(prevLastMask, windowSum, remaining, rng);
+      } else {
+        // Practice 8 Beat は従来どおり8分全121種から一様抽選。
+        let candidates = PRACTICE_POOL.filter(
+          p => (prevLastMask & p.steps[0]) === 0 && Math.abs(windowSum + p.delta) <= MAX_BALANCE
+        );
+        if (candidates.length === 0) {
+          candidates = PRACTICE_POOL.filter(p => (prevLastMask & p.steps[0]) === 0);
+        }
+        chosen = candidates[Math.floor(rng() * candidates.length)];
       }
-
-      const chosen = candidates[Math.floor(rng() * candidates.length)];
       recentDeltas.push(chosen.delta);
       prevLastMask = chosen.steps[3];
 
@@ -302,6 +383,7 @@
     return {
       bpm,
       seed,
+      mode,
       totalBeats,
       totalSteps,
       stepMs,
@@ -397,6 +479,7 @@
     bpmInput: document.getElementById('bpm-input'),
     bpmRange: document.getElementById('bpm-range'),
     bpmMeta: document.getElementById('bpm-meta'),
+    chartMode: document.getElementById('chart-mode'),
     speedDown: document.getElementById('speed-down'),
     speedUp: document.getElementById('speed-up'),
     speedLevels: document.getElementById('speed-levels'),
@@ -499,6 +582,12 @@
       btn.addEventListener('click', () => applyColor(preset.hex));
       els.colorSwatches.appendChild(btn);
     }
+  }
+
+  function syncModeUI(mode) {
+    settings.mode = enumOr(mode, MODE_IDS, DEFAULT_MODE);
+    els.chartMode.value = settings.mode;
+    saveSettings();
   }
 
   function syncBpmUI(bpm) {
@@ -605,6 +694,7 @@
   }
 
   // 設定イベント接続
+  els.chartMode.addEventListener('change', () => syncModeUI(els.chartMode.value));
   for (const key of ['judgeSide', 'judgePosition', 'goodDisplay', 'badDisplay']) {
     els[key].addEventListener('change', () => {
       settings[key] = els[key].value;
@@ -667,7 +757,7 @@
 
     const useSeed = seed ?? ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
     lastSeed = useSeed;
-    const chart = generateChart(settings.bpm, useSeed);
+    const chart = generateChart(settings.bpm, useSeed, settings.mode);
     const renderTimeline = buildRenderTimeline(chart, settings.scrollRows);
 
     const prepStartSec = sound.now + 0.12;
@@ -885,7 +975,7 @@
     const avgDiff = hitCount > 0 ? (diffSumMs / hitCount).toFixed(1) : '0.0';
     const avgSign = Number(avgDiff) > 0 ? '+' : '';
 
-    els.resultMeta.textContent = `BPM ${chart.bpm} / ${chart.totalBeats}拍 / ${chart.totalNoteCount}ノーツ`;
+    els.resultMeta.textContent = `${MODE_LABELS[chart.mode]} / BPM ${chart.bpm} / ${chart.totalBeats}拍 / ${chart.totalNoteCount}ノーツ`;
     els.resAccuracy.textContent = `${accuracy}%`;
     els.resMaxCombo.textContent = String(maxCombo);
     els.resGood.textContent = String(counts.good);
@@ -992,6 +1082,7 @@
   els.backSetupBtn.addEventListener('click', () => showView('setup'));
 
   // 初期描画
+  syncModeUI(settings.mode);
   renderSwatches();
   applyColor(settings.colorHex);
   syncBpmUI(settings.bpm);
