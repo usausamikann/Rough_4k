@@ -88,6 +88,7 @@
       suddenRows: DEFAULT_SUDDEN_ROWS,
       hiddenRows: DEFAULT_HIDDEN_ROWS,
       colorHex: DEFAULT_COLOR,
+      backgroundMode: 'light',
       offsetA: 0,
       offsetB: 0,
       keys: [...DEFAULT_KEYS],
@@ -108,6 +109,7 @@
         suddenRows,
         hiddenRows: clampInt(parsed.hiddenRows, 0, MAX_COVER_ROWS - suddenRows, DEFAULT_HIDDEN_ROWS),
         colorHex: findColorPreset(parsed.colorHex) ? parsed.colorHex : fallback.colorHex,
+        backgroundMode: enumOr(parsed.backgroundMode, ['light', 'black'], fallback.backgroundMode),
         offsetA: clampInt(parsed.offsetA, -200, 200, 0),
         offsetB: clampInt(parsed.offsetB, -200, 200, 0),
         keys: Array.isArray(parsed.keys) && parsed.keys.length === 4 ? parsed.keys : [...DEFAULT_KEYS],
@@ -490,6 +492,7 @@
     lookaheadValue: document.getElementById('lookahead-value'),
     colorName: document.getElementById('color-name'),
     colorSwatches: document.getElementById('color-swatches'),
+    backgroundMode: document.getElementById('background-mode'),
     offsetA: document.getElementById('offset-a'),
     offsetB: document.getElementById('offset-b'),
     keybindList: document.getElementById('keybind-list'),
@@ -560,6 +563,13 @@
       btn.classList.toggle('selected', selected);
       btn.setAttribute('aria-pressed', String(selected));
     }
+    saveSettings();
+  }
+
+  function syncBackgroundUI(mode) {
+    settings.backgroundMode = enumOr(mode, ['light', 'black'], 'light');
+    els.backgroundMode.value = settings.backgroundMode;
+    document.documentElement.dataset.background = settings.backgroundMode;
     saveSettings();
   }
 
@@ -694,6 +704,7 @@
   }
 
   // 設定イベント接続
+  els.backgroundMode.addEventListener('change', () => syncBackgroundUI(els.backgroundMode.value));
   els.chartMode.addEventListener('change', () => syncModeUI(els.chartMode.value));
   for (const key of ['judgeSide', 'judgePosition', 'goodDisplay', 'badDisplay']) {
     els[key].addEventListener('change', () => {
@@ -1085,6 +1096,7 @@
   syncModeUI(settings.mode);
   renderSwatches();
   applyColor(settings.colorHex);
+  syncBackgroundUI(settings.backgroundMode);
   syncBpmUI(settings.bpm);
   syncSpeedUI(settings.scrollRows);
   syncCoverUI();

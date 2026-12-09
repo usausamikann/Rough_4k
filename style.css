@@ -1,7 +1,5 @@
 :root {
   --base-color: #3f48cc;
-  --bg-top: #f7f9fc;
-  --bg-bottom: #e9eef5;
   --ink: #1e293b;
   --ink-muted: #64748b;
   --judge-good: #f08c00;
@@ -31,10 +29,7 @@ body {
   min-height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
   color: var(--ink);
-  background:
-    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.95) 0%, transparent 55%),
-    radial-gradient(circle at 80% 85%, rgba(255, 255, 255, 0.75) 0%, transparent 50%),
-    linear-gradient(180deg, var(--bg-top) 0%, var(--bg-bottom) 100%);
+  background: #fff;
   user-select: none;
   -webkit-font-smoothing: antialiased;
 }
@@ -869,4 +864,128 @@ input[type="range"]:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 9px;
+}
+
+/* ===== 黒背景（全画面共通） ===== */
+.background-label {
+  margin-top: 12px;
+}
+
+#background-mode {
+  margin-bottom: 10px;
+}
+
+html[data-background="black"] {
+  color-scheme: dark;
+  --ink: #f1f5f9;
+  --ink-muted: #b0b8c4;
+  --judge-good: #ffb347;
+  --judge-bad: #4ade80;
+  --judge-miss: #f1f5f9;
+  --judge-fast: #60a5fa;
+  --judge-late: #ff6767;
+}
+
+html[data-background="black"],
+html[data-background="black"] body {
+  background: #000;
+}
+
+html[data-background="black"] .panel {
+  background: #111;
+  border-color: #333;
+  box-shadow: none;
+}
+
+html[data-background="black"] .chart-mode-select,
+html[data-background="black"] .judge-settings select,
+html[data-background="black"] .bpm-current input[type="number"],
+html[data-background="black"] .offset-inputs input[type="number"],
+html[data-background="black"] .chip-btn,
+html[data-background="black"] .step-btn,
+html[data-background="black"] .ghost-btn,
+html[data-background="black"] .speed-arrow,
+html[data-background="black"] .keybind-btn,
+html[data-background="black"] .secondary-btn {
+  background: #202020;
+  border-color: #555;
+}
+
+html[data-background="black"] .chip-btn:hover,
+html[data-background="black"] .step-btn:hover,
+html[data-background="black"] .ghost-btn:hover {
+  background: #333;
+}
+
+html[data-background="black"] .offset-box,
+html[data-background="black"] .stat-card,
+html[data-background="black"] .result-counts,
+html[data-background="black"] .result-timing {
+  background: #171717;
+  border-color: #333;
+}
+
+html[data-background="black"] .stat-card.highlight {
+  background: color-mix(in srgb, var(--base-color) 10%, #202020);
+  border-color: #555;
+}
+
+html[data-background="black"] .speed-level:not(.selected) {
+  background: #171717;
+  border-color: #666;
+}
+
+html[data-background="black"] .speed-level.selected,
+html[data-background="black"] .keybind-btn.listening {
+  border-color: #e2e8f0;
+}
+
+html[data-background="black"] .swatch {
+  border-color: #666;
+}
+
+html[data-background="black"] .swatch.selected {
+  border-color: #111;
+}
+
+html[data-background="black"] input[type="range"] {
+  --range-track: linear-gradient(to right, var(--base-color) 0 var(--range-stop), #454545 var(--range-stop) 100%);
+}
+
+html[data-background="black"] input[type="range"]::-webkit-slider-thumb {
+  border-color: #b0b8c4;
+}
+
+html[data-background="black"] input[type="range"]::-moz-range-thumb {
+  border-color: #b0b8c4;
+}
+
+html[data-background="black"] :focus-visible {
+  outline: 2px solid #b0b8c4;
+  outline-offset: 2px;
+}
+
+html[data-background="black"] #play-view .progress-track {
+  background: #333;
+}
+
+html[data-background="black"] .grid,
+html[data-background="black"] .color-preview {
+  background: #000;
+  border-color: #444;
+  box-shadow: none;
+}
+
+html[data-background="black"] .color-preview .preview-item {
+  color: #b0b8c4;
+}
+
+html[data-background="black"] .cell:not(.lit-upper):not(.lit-judge) {
+  background: #000;
+  border: 1px solid #303030;
+  box-shadow: none;
+}
+
+html[data-background="black"] .cell.judge-row:not(.lit-upper):not(.lit-judge) {
+  border: 1.5px solid #b0b8c4;
 }
