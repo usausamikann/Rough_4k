@@ -880,6 +880,12 @@ input[type="range"]:focus-visible {
   margin-bottom: 10px;
 }
 
+/* 黒モードでも設定・リザルト画面は純白。初期表示（setup）も含む。 */
+html[data-background="black"],
+html[data-background="black"] body {
+  background: #fff;
+}
+
 html[data-background="black"][data-view="play"],
 html[data-background="black"][data-view="play"] body {
   background: #000;
