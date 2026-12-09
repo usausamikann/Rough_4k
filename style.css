@@ -870,3 +870,61 @@ input[type="range"]:focus-visible {
   flex-direction: column;
   gap: 9px;
 }
+
+/* ===== 黒背景（プレイ画面と設定プレビューのみ） ===== */
+.background-label {
+  margin-top: 12px;
+}
+
+#background-mode {
+  margin-bottom: 10px;
+}
+
+html[data-background="black"][data-view="play"],
+html[data-background="black"][data-view="play"] body {
+  background: #000;
+}
+
+html[data-background="black"] #play-view {
+  --ink: #f1f5f9;
+  --ink-muted: #b0b8c4;
+  --judge-good: #ffb347;
+  --judge-bad: #4ade80;
+  --judge-miss: #f1f5f9;
+  --judge-fast: #60a5fa;
+  --judge-late: #ff6767;
+}
+
+html[data-background="black"] #play-view .ghost-btn {
+  background: #171717;
+  border-color: #555;
+}
+
+html[data-background="black"] #play-view .ghost-btn:hover {
+  background: #333;
+}
+
+html[data-background="black"] #play-view .progress-track {
+  background: #333;
+}
+
+html[data-background="black"] .grid,
+html[data-background="black"] .color-preview {
+  background: #000;
+  border-color: #444;
+  box-shadow: none;
+}
+
+html[data-background="black"] .color-preview .preview-item {
+  color: #b0b8c4;
+}
+
+html[data-background="black"] .cell:not(.lit-upper):not(.lit-judge) {
+  background: #000;
+  border: 1px solid #303030;
+  box-shadow: none;
+}
+
+html[data-background="black"] .cell.judge-row:not(.lit-upper):not(.lit-judge) {
+  border: 1.5px solid #b0b8c4;
+}
