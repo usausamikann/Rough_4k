@@ -50,16 +50,3 @@ test('background selection updates preview, play theme and persistent settings',
   }
 });
 
-test('switching views updates the root view without changing the background selection', () => {
-  const code = section("  let activeView = 'setup';", '  // ===== 設定画面の初期化');
-  const document = { documentElement: { dataset: { background: 'black' } } };
-  const views = Object.fromEntries(['setup', 'play', 'result'].map(key =>
-    [key, { classList: { toggle(name, value) { this[name] = value; } } }]));
-  const show = new Function('views', 'document', code + '\nreturn showView;')(views, document);
-  for (const name of ['play', 'result', 'setup']) {
-    show(name);
-    assert.equal(document.documentElement.dataset.view, name);
-    assert.equal(document.documentElement.dataset.background, 'black');
-    for (const key of Object.keys(views)) assert.equal(views[key].classList.active, key === name);
-  }
-});

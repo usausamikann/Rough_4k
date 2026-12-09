@@ -545,7 +545,6 @@
   let activeView = 'setup';
   function showView(name) {
     activeView = name;
-    document.documentElement.dataset.view = name;
     for (const [k, el] of Object.entries(views)) {
       el.classList.toggle('active', k === name);
     }
