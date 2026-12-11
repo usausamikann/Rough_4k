@@ -784,6 +784,7 @@
       songStartSec,
       nextScheduleBeat: -PREP_BEATS,
       lastRenderedStep: null,
+      lastProgressUpdateMs: 0,
       // 各レーンで現在時刻を担当するノーツ。判定済みでも中点までは進めない。
       laneOwnerCursors: [0, 0, 0, 0],
       combo: 0,
@@ -877,12 +878,15 @@
   }
 
   function setHudCount(text) {
-    els.hudCombo.textContent = text;
-    els.hudCombo.className = 'hud-combo count';
-    els.hudJudge.textContent = '\u00a0';
-    els.hudJudge.className = 'hud-judge';
-    els.hudTiming.textContent = '\u00a0';
-    els.hudTiming.className = 'hud-timing';
+    setHudDisplay(els.hudCombo, text, 'hud-combo count');
+    setHudDisplay(els.hudJudge, '\u00a0', 'hud-judge');
+    setHudDisplay(els.hudTiming, '\u00a0', 'hud-timing');
+  }
+
+  // 表示内容が同じ場合はDOMを書き換えない。
+  function setHudDisplay(el, text, className) {
+    if (el.textContent !== text) el.textContent = text;
+    if (el.className !== className) el.className = className;
   }
 
   function updateHudJudgment(type, diffMs) {
@@ -890,24 +894,35 @@
     const mode = type === 'GOOD' ? settings.goodDisplay
       : type === 'BAD' ? settings.badDisplay : 'judge';
 
-    // 非表示でも直前の判定・矢印を残さず、コンボは必ず更新する。
-    els.hudJudge.textContent = mode === 'off' ? '\u00a0' : type;
-    els.hudJudge.className = mode === 'off' ? 'hud-judge' : `hud-judge ${type.toLowerCase()}`;
-    els.hudTiming.textContent = '\u00a0';
-    els.hudTiming.className = 'hud-timing';
+    // 非表示でも直前の判定・矢印を残さず、コンボは必ず反映する。
+    setHudDisplay(els.hudJudge, mode === 'off' ? '\u00a0' : type,
+      mode === 'off' ? 'hud-judge' : `hud-judge ${type.toLowerCase()}`);
 
+    let timingText = '\u00a0';
+    let timingClass = 'hud-timing';
     if (mode === 'full') {
       if (diffMs < -0.5) {
-        els.hudTiming.textContent = '▲';
-        els.hudTiming.className = 'hud-timing fast';
+        timingText = '▲';
+        timingClass = 'hud-timing fast';
       } else if (diffMs > 0.5) {
-        els.hudTiming.textContent = '▼';
-        els.hudTiming.className = 'hud-timing late';
+        timingText = '▼';
+        timingClass = 'hud-timing late';
       }
     }
+    setHudDisplay(els.hudTiming, timingText, timingClass);
+    setHudDisplay(els.hudCombo, String(session.combo), 'hud-combo');
+  }
 
-    els.hudCombo.textContent = String(session.combo);
-    els.hudCombo.className = 'hud-combo';
+  // 進捗バーだけ100ms間隔で更新し、終了時は必ず100%にする。
+  // ノーツ描画・判定・メトロノームの更新頻度は変更しない。
+  function updateProgressBar(audioElapsedMs, totalDurationMs) {
+    if (audioElapsedMs <= 0 || session.lastProgressUpdateMs >= totalDurationMs) return;
+    if (audioElapsedMs < totalDurationMs &&
+        audioElapsedMs - session.lastProgressUpdateMs < 100) return;
+
+    const progress = Math.min(1, audioElapsedMs / totalDurationMs);
+    els.progressFill.style.width = `${(progress * 100).toFixed(2)}%`;
+    session.lastProgressUpdateMs = audioElapsedMs;
   }
 
   // 担当区間と自動MISSを同時に更新する。音声クロックは通常プレイ中単調増加。
@@ -1026,15 +1041,13 @@
       }
     } else if (!session.hasJudged && els.hudCombo.classList.contains('count')) {
       // カウント終了後、最初の判定までコンボ0を表示
-      els.hudCombo.textContent = String(session.combo);
-      els.hudCombo.className = 'hud-combo';
+      setHudDisplay(els.hudCombo, String(session.combo), 'hud-combo');
     }
 
     processMissedNotes(judgeNowMs);
 
     const totalDurationMs = chart.totalSteps * chart.stepMs;
-    const progress = Math.max(0, Math.min(1, audioElapsedMs / totalDurationMs));
-    els.progressFill.style.width = `${(progress * 100).toFixed(2)}%`;
+    updateProgressBar(audioElapsedMs, totalDurationMs);
 
     if (judgeNowMs > totalDurationMs + BAD_WINDOW_MS + 450) {
       finishSession();
